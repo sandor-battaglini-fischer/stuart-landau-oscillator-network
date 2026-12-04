@@ -33,6 +33,8 @@ def build_oscillator(
     gamma_real=None,
     gamma_imag=None,
     use_tanh=True,
+    integrator="euler",
+    substeps=1,
 ):
     dynamics = dynamics.lower()
     if dynamics not in DYNAMICS_CHOICES:
@@ -51,6 +53,8 @@ def build_oscillator(
             dho_omega,
             dho_gamma,
             use_tanh=use_tanh,
+            integrator=integrator,
+            substeps=substeps,
         )
 
     from models.stuart_landau import SLON
@@ -68,6 +72,8 @@ def build_oscillator(
         gamma_imag=gamma_imag,
         use_tanh=use_tanh,
         linear_dynamics=(dynamics == "lo"),
+        integrator=integrator,
+        substeps=substeps,
     )
 
 

@@ -17,8 +17,15 @@ class SLON(torch.nn.Module):
         gamma_imag=None,
         use_tanh=True,
         linear_dynamics=False,
+        integrator="euler",
+        substeps=1,
     ):
         super().__init__()
+
+        if integrator not in ("euler", "rk4"):
+            raise ValueError(f"integrator must be 'euler' or 'rk4', got {integrator!r}")
+        if int(substeps) < 1:
+            raise ValueError(f"substeps must be >= 1, got {substeps!r}")
 
         self.num_input = num_input
         self.num_nodes = num_nodes
@@ -28,6 +35,8 @@ class SLON(torch.nn.Module):
         self.alpha = alpha
         self.use_tanh = use_tanh
         self.linear_dynamics = linear_dynamics
+        self.integrator = integrator
+        self.substeps = int(substeps)
 
         if lambda_param is None:
             lambda_tensor = torch.ones(num_nodes) * (-abs(gamma))
@@ -72,32 +81,41 @@ class SLON(torch.nn.Module):
         self.h2h = torch.nn.Linear(num_nodes * 2, num_nodes)
         self.h2o = torch.nn.Linear(num_nodes * 2, num_output)
 
-    def dynamics_step(self, z_real, z_imag, input_t):
-        z = torch.complex(z_real, z_imag)
-        
-        lambda_omega_coeff = torch.complex(self.lambda_param, self.omega_param)
-        gamma_coeff = torch.complex(self.gamma_real, self.gamma_imag)
-        
+    def _rhs(self, z_real, z_imag, i2h_t):
         z_state = torch.cat([z_real, z_imag], dim=1)
-        
-        pre_act = self.i2h(input_t) + self.gain_rec * self.h2h(z_state)
+        pre_act = i2h_t + self.gain_rec * self.h2h(z_state)
         if self.use_tanh:
             input_force = self.alpha * torch.tanh(pre_act)
         else:
             input_force = self.alpha * pre_act
 
-        if self.linear_dynamics:
-            dz_dt = lambda_omega_coeff * z + torch.complex(input_force, torch.zeros_like(input_force))
+        dz_real = self.lambda_param * z_real - self.omega_param * z_imag + input_force
+        dz_imag = self.lambda_param * z_imag + self.omega_param * z_real
+        if not self.linear_dynamics:
+            r2 = z_real * z_real + z_imag * z_imag
+            dz_real = dz_real + (self.gamma_real * z_real - self.gamma_imag * z_imag) * r2
+            dz_imag = dz_imag + (self.gamma_real * z_imag + self.gamma_imag * z_real) * r2
+        return dz_real, dz_imag
+
+    def dynamics_step(self, z_real, z_imag, input_t):
+        i2h_t = self.i2h(input_t)
+        h = self.h
+        if self.integrator == "euler":
+            for _ in range(self.substeps):
+                dr, di = self._rhs(z_real, z_imag, i2h_t)
+                z_real = z_real + h * dr
+                z_imag = z_imag + h * di
         else:
-            dz_dt = (
-                lambda_omega_coeff * z
-                + gamma_coeff * torch.abs(z) ** 2 * z
-                + torch.complex(input_force, torch.zeros_like(input_force))
-            )
-        
-        z = z + self.h * dz_dt
-        
-        return torch.real(z), torch.imag(z)
+            half_h = 0.5 * h
+            sixth_h = h / 6.0
+            for _ in range(self.substeps):
+                k1r, k1i = self._rhs(z_real, z_imag, i2h_t)
+                k2r, k2i = self._rhs(z_real + half_h * k1r, z_imag + half_h * k1i, i2h_t)
+                k3r, k3i = self._rhs(z_real + half_h * k2r, z_imag + half_h * k2i, i2h_t)
+                k4r, k4i = self._rhs(z_real + h * k3r, z_imag + h * k3i, i2h_t)
+                z_real = z_real + sixth_h * (k1r + 2.0 * k2r + 2.0 * k3r + k4r)
+                z_imag = z_imag + sixth_h * (k1i + 2.0 * k2i + 2.0 * k3i + k4i)
+        return z_real, z_imag
 
     def forward(self, batch, random_init=None, record=False):
         batch_size = batch.size(1)

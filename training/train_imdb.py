@@ -51,6 +51,8 @@ parser.add_argument('--shuffle', action='store_true', help='shuffle token order 
 parser.add_argument('--seed', type=int, default=1)
 parser.add_argument('--lr', type=float, default=1e-3)
 parser.add_argument('--h', type=float, default=1.0, help='integration step')
+parser.add_argument('--integrator', type=str, default='euler', choices=['euler', 'rk4'])
+parser.add_argument('--substeps', type=int, default=1, help='integration substeps per input sample')
 parser.add_argument('--alpha', type=float, default=0.5, help='input excitability')
 parser.add_argument('--omega', type=float, default=None, help='natural frequency (default: one period over --max-len)')
 parser.add_argument('--gamma', type=float, default=0.01, help='damping (dho only, used when lambda is not given)')
@@ -265,7 +267,7 @@ def load_glove_vectors(glove_path, vocab, embed_dim):
 class SLONWithEmbedding(nn.Module):
     def __init__(self, vocab_size, embed_dim, num_hidden, num_output, h, alpha, omega, gamma, pad_idx,
                  dropout=0.0, embedding_weights=None, lambda_param=None, gamma_real=None, gamma_imag=None,
-                 dynamics='sl', use_tanh=True):
+                 dynamics='sl', use_tanh=True, integrator='euler', substeps=1):
         super().__init__()
         self.embedding = nn.Embedding(vocab_size, embed_dim, padding_idx=pad_idx)
         if embedding_weights is not None:
@@ -277,6 +279,7 @@ class SLONWithEmbedding(nn.Module):
         self.slon = build_oscillator(
             dynamics, embed_dim, num_hidden, num_output, h, alpha, omega, gamma,
             lambda_param=lambda_param, gamma_real=gamma_real, gamma_imag=gamma_imag, use_tanh=use_tanh,
+            integrator=integrator, substeps=substeps,
         )
 
     def forward(self, token_ids, random_init=None, record=False):
@@ -299,8 +302,8 @@ def main():
     if not os.path.isabs(args.cache_dir):
         args.cache_dir = os.path.join(PROJECT_ROOT, args.cache_dir)
     if args.omega is None:
-        args.omega = 2 * math.pi / (args.max_len * args.h)
-        print(f'omega set to {args.omega:.6f} (one period over {args.max_len} steps)')
+        args.omega = 2 * math.pi / args.max_len
+        print(f'omega set to {args.omega:.6f} (one period over {args.max_len} samples, dt=1)')
 
     print(args)
     device = resolve_device(args.device)
@@ -337,6 +340,7 @@ def main():
         len(vocab), args.embed_dim, args.num_hidden, 2, args.h, args.alpha, args.omega, args.gamma, pad_idx,
         dropout=args.dropout, embedding_weights=embedding_weights, lambda_param=args.lambda_param,
         gamma_real=args.gamma_real, gamma_imag=args.gamma_imag, dynamics=args.dynamics, use_tanh=not args.no_tanh,
+        integrator=args.integrator, substeps=args.substeps,
     ).to(device)
     loss_fn = nn.CrossEntropyLoss()
     param_groups = [{'params': model.slon.parameters(), 'lr': args.lr}]
@@ -354,7 +358,7 @@ def main():
     write_log_header(fh_log, {
         'dynamics': args.dynamics, 'use_tanh': not args.no_tanh, 'num_hidden': args.num_hidden,
         'epochs': args.epochs, 'batch_size': args.batch_size, 'shuffle': args.shuffle, 'seed': args.seed,
-        'lr': args.lr, 'h': args.h, 'alpha': args.alpha, 'omega': f'{args.omega:.6f}', 'gamma': args.gamma,
+        'lr': args.lr, 'h': args.h, 'integrator': args.integrator, 'substeps': args.substeps, 'alpha': args.alpha, 'omega': f'{args.omega:.6f}', 'gamma': args.gamma,
         'lambda': f'{args.lambda_param:.6f}', 'gamma_real': f'{args.gamma_real:.6f}',
         'gamma_imag': f'{args.gamma_imag:.6f}', 'embed_dim': args.embed_dim, 'max_len': args.max_len,
         'min_freq': args.min_freq, 'dropout': args.dropout, 'weight_decay': args.weight_decay,
