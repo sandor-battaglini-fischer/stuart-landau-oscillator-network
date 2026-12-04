@@ -1,0 +1,15 @@
+#!/bin/bash
+#SBATCH --job-name=prx-p2-1c-n128
+#SBATCH --account=uib_focosineu_cpu
+#SBATCH --qos=normal
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=16G
+#SBATCH --time=48:00:00
+#SBATCH --array=0-2%3
+#SBATCH --chdir=/home/bsai010060/phd-projects/stuart-landau-oscillator-network
+#SBATCH --output=/scratch/bsai010060/logs/prx-p2-1c-n128-%A_%a.out
+set -euo pipefail
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 TORCH_NUM_THREADS=2
+export MPLBACKEND=Agg PYTHONUNBUFFERED=1 TQDM_DISABLE=1
+source ./env.sh
+python analysis/prx_revision/phase2_train_runner.py --exp p1c_smnist_n128 --device cpu --task-idx "${SLURM_ARRAY_TASK_ID}"

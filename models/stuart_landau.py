@@ -97,8 +97,7 @@ class SLON(torch.nn.Module):
             dz_imag = dz_imag + (self.gamma_real * z_imag + self.gamma_imag * z_real) * r2
         return dz_real, dz_imag
 
-    def dynamics_step(self, z_real, z_imag, input_t):
-        i2h_t = self.i2h(input_t)
+    def _step_from_i2h(self, z_real, z_imag, i2h_t):
         h = self.h
         if self.integrator == "euler":
             for _ in range(self.substeps):
@@ -116,6 +115,9 @@ class SLON(torch.nn.Module):
                 z_real = z_real + sixth_h * (k1r + 2.0 * k2r + 2.0 * k3r + k4r)
                 z_imag = z_imag + sixth_h * (k1i + 2.0 * k2i + 2.0 * k3i + k4i)
         return z_real, z_imag
+
+    def dynamics_step(self, z_real, z_imag, input_t):
+        return self._step_from_i2h(z_real, z_imag, self.i2h(input_t))
 
     def forward(self, batch, random_init=None, record=False):
         batch_size = batch.size(1)
@@ -142,8 +144,9 @@ class SLON(torch.nn.Module):
             z_real = torch.zeros(batch_size, self.num_nodes, device=device, dtype=dtype)
             z_imag = torch.zeros(batch_size, self.num_nodes, device=device, dtype=dtype)
 
+        i2h_all = self.i2h(batch)
         for t in range(num_timesteps):
-            z_real, z_imag = self.dynamics_step(z_real, z_imag, batch[t])
+            z_real, z_imag = self._step_from_i2h(z_real, z_imag, i2h_all[t])
 
             if record:
                 rec_z_real[:, t, :] = z_real
