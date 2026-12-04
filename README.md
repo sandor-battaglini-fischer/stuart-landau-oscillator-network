@@ -14,15 +14,19 @@ linear poles (`dho`). `--no-tanh` removes the input nonlinearity.
 
 ## Setup
 
-Python 3.10+.
+Dependencies are pinned in `uv.lock` (Python 3.12, PyTorch with CUDA on Linux). With
+[uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv venv && source .venv/bin/activate
-uv pip install -r requirements.txt
+source env.sh && uv sync   # once: installs the locked versions
+source env.sh              # in every shell or job: activates the environment
 ```
 
-MNIST, IMDb and GloVe are downloaded into `data/` on first use. Mackey-Glass is generated. Run
-everything from the repository root; outputs go to `results/`.
+`env.sh` uses `.venv` in the repository; on the TalaIA cluster it puts the venv and caches on `/projects`.
+
+Figures use LaTeX text rendering, so a TeX installation is needed for plotting. MNIST, IMDb and GloVe
+are downloaded into `data/` on first use; Mackey-Glass is generated. Run everything from the
+repository root; outputs go to `results/`.
 
 ## Training
 

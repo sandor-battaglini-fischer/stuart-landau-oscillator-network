@@ -11,7 +11,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-PYTHON="${PYTHON:-python}"
 EPOCHS="${EPOCHS:-100}"
 NUM_RUNS="${NUM_RUNS:-10}"
 WORKERS="${WORKERS:-16}"
@@ -29,6 +28,6 @@ for task in "${TASK_LIST[@]}"; do
   [[ "$task" == imdb ]] && workers="$IMDB_WORKERS"
   sbatch --job-name "ablation-$task" --cpus-per-task "$workers" --mem "$MEM" --time "$TIME_LIMIT" \
     --chdir "$ROOT" --output "$LOG_DIR/ablation-$task-%j.out" \
-    --wrap "$PYTHON experiments/sweeps/nonlinearity_ablation_sweep.py --epochs $EPOCHS --num-runs $NUM_RUNS \
+    --wrap "source env.sh && python experiments/sweeps/nonlinearity_ablation_sweep.py --epochs $EPOCHS --num-runs $NUM_RUNS \
       --workers $workers --skip-existing --tasks $task --sweep-dir ${SWEEP_ROOT}_$task"
 done

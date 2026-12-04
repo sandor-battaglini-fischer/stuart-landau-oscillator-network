@@ -1,0 +1,21 @@
+[project]
+name = "slon"
+version = "0.1.0"
+description = "Recurrent networks of Stuart-Landau oscillators on sMNIST, IMDb and Mackey-Glass"
+readme = "README.md"
+license = "MIT"
+requires-python = "==3.12.*"
+dependencies = [
+    "torch>=2.8",          # PyPI Linux wheels bundle CUDA; CPU wheels elsewhere
+    "torchvision>=0.23",
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "matplotlib>=3.9",
+    "scikit-learn>=1.5",
+    "tqdm>=4.66",
+    "imageio>=2.35",
+    "pillow>=10.4",
+]
+
+[tool.uv]
+package = false
