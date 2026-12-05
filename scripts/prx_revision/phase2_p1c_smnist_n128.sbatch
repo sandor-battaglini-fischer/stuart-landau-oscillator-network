@@ -4,7 +4,8 @@
 #SBATCH --qos=normal
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=16G
-#SBATCH --time=48:00:00
+#SBATCH --time=24:00:00
+#SBATCH --exclude=cn7043,fn1012
 #SBATCH --array=0-2%3
 #SBATCH --chdir=/home/bsai010060/phd-projects/stuart-landau-oscillator-network
 #SBATCH --output=/scratch/bsai010060/logs/prx-p2-1c-n128-%A_%a.out

@@ -12,3 +12,5 @@ slurm-*.out
 
 CLAUDE.md
 scripts-to-incorporate/
+models/libslon_fast.so
+models/_build_slon_fast/

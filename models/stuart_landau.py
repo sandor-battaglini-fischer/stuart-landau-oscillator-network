@@ -1,6 +1,8 @@
 import math
 import torch
 
+from models import slon_fast
+
 class SLON(torch.nn.Module):
 
     def __init__(
@@ -145,12 +147,37 @@ class SLON(torch.nn.Module):
             z_imag = torch.zeros(batch_size, self.num_nodes, device=device, dtype=dtype)
 
         i2h_all = self.i2h(batch)
-        for t in range(num_timesteps):
-            z_real, z_imag = self._step_from_i2h(z_real, z_imag, i2h_all[t])
+        if (
+            not record
+            and batch.device.type == "cpu"
+            and batch.dtype in (torch.float32, torch.float64)
+            and slon_fast.is_available()
+        ):
+            z_real, z_imag = slon_fast.SLONFastCPUFn.apply(
+                i2h_all,
+                z_real,
+                z_imag,
+                self.h2h.weight,
+                self.h2h.bias,
+                self.lambda_param,
+                self.omega_param,
+                self.gamma_real,
+                self.gamma_imag,
+                self.gain_rec,
+                self.alpha,
+                self.h,
+                self.use_tanh,
+                self.linear_dynamics,
+                self.integrator == "rk4",
+                self.substeps,
+            )
+        else:
+            for t in range(num_timesteps):
+                z_real, z_imag = self._step_from_i2h(z_real, z_imag, i2h_all[t])
 
-            if record:
-                rec_z_real[:, t, :] = z_real
-                rec_z_imag[:, t, :] = z_imag
+                if record:
+                    rec_z_real[:, t, :] = z_real
+                    rec_z_imag[:, t, :] = z_imag
 
         z_features = torch.cat([z_real, z_imag], dim=1)
         output = self.h2o(z_features)
