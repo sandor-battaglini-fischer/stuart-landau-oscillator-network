@@ -115,6 +115,20 @@ def get_specs(exp_name):
                         ))
         return specs
 
+    if exp_name == "p1d_smnist_periodicity_d":
+        out_base = os.path.join(REV_ROOT, "task2_smnist_periodicity")
+        for lam in (-0.10, 0.10):
+            for om in PERIODICITY_OMEGAS:
+                for seed in SEEDS:
+                    rid = f"smnist_D_irreg_lam{lam:+.2f}_om{om:.4f}_s{seed}".replace("+", "pos").replace("-", "neg").replace(".", "p")
+                    specs.append(dict(
+                        run_id=rid, out_dir=os.path.join(out_base, rid), task="smnist", condition="D_irreg",
+                        dynamics="sl", use_tanh=True, num_hidden=50, lam=lam, omega=om,
+                        alpha=0.04, gamma_real=-0.10, gamma_imag=0.0, lr=1e-2, batch_size=64,
+                        epochs=20, patience=5, integrator_key="rk4_h1", integrator="rk4", h=1.0, K=1, seed=seed,
+                    ))
+        return specs
+
     raise ValueError(f"Unknown experiment: {exp_name}")
 
 
@@ -131,6 +145,12 @@ def transform_smnist_batch(images, condition, perm_idx, device):
         rows = images.reshape(B, 28, 28)
         zeros = torch.zeros(B, 28, 14, dtype=rows.dtype)
         padded = torch.cat([rows, zeros], dim=2).reshape(B, 1176, 1)
+        return padded.permute(1, 0, 2).to(device, non_blocking=True)
+    if condition == "D_irreg":
+        # Length-matched control (T=1176): insert 392 zeros irregularly with fixed pattern, preserving pixel order
+        seq = images.reshape(B, 784, 1)
+        padded = torch.zeros(B, 1176, 1, dtype=seq.dtype)
+        padded[:, perm_idx, :] = seq
         return padded.permute(1, 0, 2).to(device, non_blocking=True)
     raise ValueError(f"Unknown condition: {condition}")
 
@@ -164,6 +184,9 @@ def run_one(spec, device):
         if spec.get("condition") == "B_perm":
             g = torch.Generator().manual_seed(12345)
             perm_idx = torch.randperm(784, generator=g)
+        elif spec.get("condition") == "D_irreg":
+            g = torch.Generator().manual_seed(54321)
+            perm_idx = torch.sort(torch.randperm(1176, generator=g)[:784]).values
         transform = torchvision.transforms.ToTensor()
         train_set = torchvision.datasets.MNIST(root=DATA_DIR, train=True, transform=transform, download=False)
         test_set = torchvision.datasets.MNIST(root=DATA_DIR, train=False, transform=transform, download=False)
@@ -336,7 +359,8 @@ def run_one(spec, device):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--exp", required=True, choices=[
-        "p1b_smnist_step", "p1c_smnist_ablation", "p1c_mg_lambda", "p1c_smnist_n128", "p1d_smnist_periodicity"
+        "p1b_smnist_step", "p1c_smnist_ablation", "p1c_mg_lambda", "p1c_smnist_n128",
+        "p1d_smnist_periodicity", "p1d_smnist_periodicity_d"
     ])
     p.add_argument("--task-idx", type=int, required=True)
     p.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"])

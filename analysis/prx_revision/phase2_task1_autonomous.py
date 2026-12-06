@@ -369,6 +369,7 @@ def main():
         f.write("\n".join(md) + "\n")
 
     # Phase-plane & amplitude trace figure for sMNIST (euler_h1 vs rk4_h1 across lam=-0.05, 0.0, +0.10)
+    plt.rcParams["text.usetex"] = False
     lams_plot = [("lamneg0p05", r"$\lambda=-0.05$"), ("lampos0p00", r"$\lambda=0.00$"), ("lampos0p10", r"$\lambda=+0.10$")]
     fig, axes = plt.subplots(2, 3, figsize=(13.5, 6.5), constrained_layout=True)
     t_axis = np.arange(1000)
