@@ -17,6 +17,7 @@ class HORN(torch.nn.Module):
         use_tanh=True,
         integrator="euler",
         substeps=1,
+        readout_velocity=True,
     ):
         super().__init__()
 
@@ -35,6 +36,7 @@ class HORN(torch.nn.Module):
         self.use_tanh = use_tanh
         self.integrator = integrator
         self.substeps = int(substeps)
+        self.readout_velocity = bool(readout_velocity)
 
         self.omega_factor = omega * omega
         self.gamma_factor = 2.0 * gamma
@@ -42,7 +44,8 @@ class HORN(torch.nn.Module):
 
         self.i2h = torch.nn.Linear(num_input, num_nodes)
         self.h2h = torch.nn.Linear(num_nodes, num_nodes)
-        self.h2o = torch.nn.Linear(num_nodes, num_output)
+        readout_dim = num_nodes * 2 if self.readout_velocity else num_nodes
+        self.h2o = torch.nn.Linear(readout_dim, num_output)
 
     def _forcing(self, y_t, i2h_t):
         pre_act = i2h_t + self.gain_rec * self.h2h(y_t)
@@ -107,6 +110,7 @@ class HORN(torch.nn.Module):
                 rec_x_t[:, t, :] = x_t
                 rec_y_t[:, t, :] = y_t
 
-        output = self.h2o(x_t)
+        readout_state = torch.cat([x_t, y_t], dim=1) if self.readout_velocity else x_t
+        output = self.h2o(readout_state)
         ret["output"] = output
         return ret

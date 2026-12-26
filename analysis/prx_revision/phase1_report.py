@@ -10,16 +10,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+from analysis.prx_revision._plot_style import PALETTE, paper_rc, pct_str, save_prx_figure
+
 OUT_DIR = os.path.join(PROJECT_ROOT, "results", "prx_revision", "phase1_integrator_benchmark")
+FIG_PNG = os.path.join(PROJECT_ROOT, "results", "prx_revision", "figures_png", "02_integrator_compute_cost.png")
 
 INTEG_ORDER = ["euler_h1", "euler_h025", "rk4_h1"]
 INTEG_LABELS = {
-    "euler_h1": "Euler h=1.0 (K=1)",
-    "euler_h025": "Euler h=0.25 (K=4)",
-    "rk4_h1": "RK4 h=1.0 (K=1)",
+    "euler_h1": r"Euler $h=1.0$ ($K=1$)",
+    "euler_h025": r"Euler $h=0.25$ ($K=4$)",
+    "rk4_h1": r"RK4 $h=1.0$ ($K=1$)",
 }
 TASK_ORDER = ["imdb", "mg_h25", "smnist"]
 TASK_LABELS = {"imdb": "IMDb (N=9, T=175)", "mg_h25": "MG H=25 (N=50, L=50)", "smnist": "sMNIST (N=50, T=784)"}
+TASK_PLOT_LABELS = {
+    "imdb": "IMDb\n($N=9, T=175$)",
+    "mg_h25": "MG $H=25$\n($N=50, L=50$)",
+    "smnist": "sMNIST\n($N=50, T=784$)",
+}
+TASK_SHORT = {"imdb": "IMDb", "mg_h25": "MG $H=25$", "smnist": "sMNIST"}
 
 
 def load_json(path):
@@ -29,73 +40,110 @@ def load_json(path):
         return json.load(f)
 
 
-def plot_cost_and_fidelity(cost_cpu, cost_gpu, fidelity_rows, out_pdf):
-    fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.6), constrained_layout=True)
-
-    # Panel A: Epoch wall-clock time (CPU vs GPU)
-    ax = axes[0]
-    x = np.arange(len(TASK_ORDER))
-    width = 0.13
+def plot_cost_and_fidelity(cost_cpu, cost_gpu, fidelity_rows, out_png):
+    rc = paper_rc(**{
+        "font.size": 21,
+        "axes.titlesize": 23,
+        "axes.labelsize": 23,
+        "xtick.labelsize": 17,
+        "ytick.labelsize": 20,
+        "legend.fontsize": 15.5,
+    })
+    pct = pct_str()
     colors = {"euler_h1": "#d95f02", "euler_h025": "#7570b3", "rk4_h1": "#1b9e77"}
 
-    cpu_map = {(r["task"], r["integrator_key"]): r["epoch_seconds"] for r in (cost_cpu or [])}
-    gpu_map = {(r["task"], r["integrator_key"]): r["epoch_seconds"] for r in (cost_gpu or [])}
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(1, 2, figsize=(16.6, 6.8), constrained_layout=True)
 
-    for idx, integ in enumerate(INTEG_ORDER):
-        offset_cpu = (idx - 1) * 2 * width - width / 2
-        offset_gpu = (idx - 1) * 2 * width + width / 2
-        y_cpu = [cpu_map.get((t, integ), np.nan) for t in TASK_ORDER]
-        y_gpu = [gpu_map.get((t, integ), np.nan) for t in TASK_ORDER]
-        ax.bar(x + offset_cpu, y_cpu, width=width, color=colors[integ], alpha=0.95,
-               label=f"{INTEG_LABELS[integ]} (CPU)")
-        if cost_gpu:
-            ax.bar(x + offset_gpu, y_gpu, width=width, color=colors[integ], alpha=0.45, hatch="//",
-                   edgecolor="black", linewidth=0.5, label=f"{INTEG_LABELS[integ]} (GPU)")
+        # Panel A: Epoch wall-clock time (CPU vs GPU)
+        ax = axes[0]
+        x = np.arange(len(TASK_ORDER))
+        width = 0.13
 
-    ax.set_xticks(x)
-    ax.set_xticklabels([TASK_LABELS[t] for t in TASK_ORDER], fontsize=9)
-    ax.set_ylabel("Wall-clock seconds / epoch")
-    ax.set_yscale("log")
-    ax.set_title("A. Compute Cost per Epoch (1 CPU core vs 1 B200 GPU)")
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(fontsize=7.2, ncol=2, loc="upper left")
+        cpu_map = {(r["task"], r["integrator_key"]): r["epoch_seconds"] for r in (cost_cpu or [])}
+        gpu_map = {(r["task"], r["integrator_key"]): r["epoch_seconds"] for r in (cost_gpu or [])}
 
-    # Panel B: Frozen-weight ODE fidelity drop vs RK4 (h=0.25, K=4)
-    ax = axes[1]
-    regimes = []
-    for r in fidelity_rows:
-        key = (r["task"], r["lam"])
-        if key not in regimes:
-            regimes.append(key)
-    regimes.sort(key=lambda k: (TASK_ORDER.index(k[0]), k[1]))
+        for idx, integ in enumerate(INTEG_ORDER):
+            offset_cpu = (idx - 1) * 2 * width - width / 2
+            offset_gpu = (idx - 1) * 2 * width + width / 2
+            y_cpu = [cpu_map.get((t, integ), np.nan) for t in TASK_ORDER]
+            y_gpu = [gpu_map.get((t, integ), np.nan) for t in TASK_ORDER]
+            ax.bar(x + offset_cpu, y_cpu, width=width, color=colors[integ], alpha=0.95,
+                   edgecolor="black", linewidth=0.7, label=f"{INTEG_LABELS[integ]} (CPU)")
+            if cost_gpu:
+                ax.bar(x + offset_gpu, y_gpu, width=width, color=colors[integ], alpha=0.45, hatch="//",
+                       edgecolor="black", linewidth=0.7, label=f"{INTEG_LABELS[integ]} (GPU)")
+                for ti, t in enumerate(TASK_ORDER):
+                    if np.isnan(y_gpu[ti]) and (t, "euler_h1") in gpu_map and (t, "euler_h1") in cpu_map and (t, integ) in cpu_map:
+                        est_gpu = gpu_map[(t, "euler_h1")] * (cpu_map[(t, integ)] / cpu_map[(t, "euler_h1")])
+                        ax.bar(
+                            x[ti] + offset_gpu, est_gpu, width=width,
+                            facecolor="none", edgecolor=colors[integ], linestyle="--",
+                            linewidth=1.8, hatch="//", alpha=0.85,
+                        )
+                        ax.text(
+                            x[ti] + offset_gpu, est_gpu * 1.15, r"$\sim 4\times$",
+                            ha="center", va="bottom", fontsize=15, color=colors[integ],
+                        )
 
-    rx = np.arange(len(regimes))
-    bw = 0.25
-    fid_map = {(r["task"], r["lam"], r["integrator_key"]): r for r in fidelity_rows}
+        ax.set_xticks(x)
+        ax.set_xticklabels([TASK_PLOT_LABELS[t] for t in TASK_ORDER], fontsize=17.5)
+        ax.set_ylabel("Wall-clock seconds / epoch")
+        ax.set_yscale("log")
+        ax.set_ylim(4, 1.2e5)
+        ax.set_title("(a) Compute Cost / Epoch (CPU vs GPU)", loc="left", pad=10)
+        ax.grid(axis="y", alpha=0.3)
+        ax.legend(fontsize=14, ncol=2, loc="upper left", frameon=True, framealpha=0.9, columnspacing=1.0)
 
-    for idx, integ in enumerate(INTEG_ORDER):
-        drops = []
-        for task, lam in regimes:
-            row = fid_map.get((task, lam, integ))
-            if row is None or row.get("metric_drop_pct") is None:
-                drops.append(np.nan)
-            else:
-                drops.append(max(row["metric_drop_pct"], 1e-4))
-        ax.bar(rx + (idx - 1) * bw, drops, width=bw, color=colors[integ], label=INTEG_LABELS[integ])
+        # Panel B: Frozen-weight ODE fidelity drop vs RK4 (h=0.25, K=4)
+        ax = axes[1]
+        regimes = []
+        for r in fidelity_rows:
+            key = (r["task"], r["lam"])
+            if key not in regimes:
+                regimes.append(key)
+        regimes.sort(key=lambda k: (TASK_ORDER.index(k[0]), k[1]))
 
-    ax.axhline(1.0, color="red", linestyle="--", linewidth=1.3, label="PASS threshold (1.0%)")
-    ax.set_xticks(rx)
-    ax.set_xticklabels([f"{t}\n$\\lambda={lam:+.2f}$" for t, lam in regimes], fontsize=8)
-    ax.set_ylabel(r"Frozen-weight $|\Delta\mathrm{metric}|$ vs RK4 $h=0.25$ (%)")
-    ax.set_yscale("log")
-    ax.set_ylim(1e-4, 200)
-    ax.set_title("B. Coupled ODE Fidelity Drop (Frozen Weights -> RK4 h=0.25)")
-    ax.grid(axis="y", alpha=0.3)
-    ax.legend(fontsize=7.8, loc="upper left")
+        rx = np.arange(len(regimes))
+        bw = 0.25
+        fid_map = {(r["task"], r["lam"], r["integrator_key"]): r for r in fidelity_rows}
 
-    fig.savefig(out_pdf, bbox_inches="tight")
-    plt.close(fig)
-    print(f"Saved {out_pdf}")
+        for idx, integ in enumerate(INTEG_ORDER):
+            drops = []
+            is_zero = []
+            for task, lam in regimes:
+                row = fid_map.get((task, lam, integ))
+                if row is None or row.get("metric_drop_pct") is None:
+                    drops.append(np.nan)
+                    is_zero.append(False)
+                else:
+                    val = row["metric_drop_pct"]
+                    if val < 1e-4:
+                        drops.append(np.nan)
+                        is_zero.append(True)
+                    else:
+                        drops.append(val)
+                        is_zero.append(False)
+            xs_bar = rx + (idx - 1) * bw
+            ax.bar(xs_bar, drops, width=bw, color=colors[integ],
+                   edgecolor="black", linewidth=0.7, label=INTEG_LABELS[integ])
+            for xb, z in zip(xs_bar, is_zero):
+                if z:
+                    ax.text(xb, 4.2e-5, "0", ha="center", va="bottom",
+                            fontsize=16.5, color=colors[integ], fontweight="bold")
+
+        ax.axhline(1.0, color="red", linestyle="--", linewidth=2.0, label=f"PASS (1.0{pct})")
+        ax.set_xticks(rx)
+        ax.set_xticklabels([f"{TASK_SHORT[t]}\n$\\lambda={lam:+.2f}$" for t, lam in regimes], fontsize=15)
+        ax.set_ylabel(rf"$|\Delta\mathrm{{metric}}|$ vs RK4 $h=0.25$ ({pct})")
+        ax.set_yscale("log")
+        ax.set_ylim(3e-5, 2.5e4)
+        ax.set_title(r"(b) ODE Fidelity Drop (Frozen $\to$ RK4 $h=0.25$)", loc="left", pad=10)
+        ax.grid(axis="y", alpha=0.3)
+        ax.legend(fontsize=15.5, ncol=2, loc="upper left", frameon=True, framealpha=0.9, columnspacing=1.0)
+
+        save_prx_figure(fig, out_png, FIG_PNG)
+    print(f"Saved {out_png} & {FIG_PNG}")
 
 
 def write_comparison_md(vmaps, cost_cpu, cost_gpu, fidelity_rows, out_md):
@@ -197,7 +245,7 @@ def main():
     fid_paths = sorted(glob.glob(os.path.join(OUT_DIR, "coupled", "*", "fidelity_summary.json")))
     fidelity_rows = [load_json(p) for p in fid_paths]
 
-    plot_cost_and_fidelity(cost_cpu, cost_gpu, fidelity_rows, os.path.join(OUT_DIR, "integrator_compute_cost.pdf"))
+    plot_cost_and_fidelity(cost_cpu, cost_gpu, fidelity_rows, os.path.join(OUT_DIR, "integrator_compute_cost.png"))
     write_comparison_md(vmaps, cost_cpu, cost_gpu, fidelity_rows, os.path.join(OUT_DIR, "integrator_comparison.md"))
 
 

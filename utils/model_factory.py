@@ -35,6 +35,7 @@ def build_oscillator(
     use_tanh=True,
     integrator="euler",
     substeps=1,
+    readout_velocity=True,
 ):
     dynamics = dynamics.lower()
     if dynamics not in DYNAMICS_CHOICES:
@@ -55,6 +56,7 @@ def build_oscillator(
             use_tanh=use_tanh,
             integrator=integrator,
             substeps=substeps,
+            readout_velocity=readout_velocity,
         )
 
     from models.stuart_landau import SLON

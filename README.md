@@ -1,113 +1,111 @@
-# Stuart-Landau Oscillator Network (SLON)
+# Matching Physical Dynamics to Computational Tasks in Oscillator Networks
 
-A recurrent network of coupled Stuart-Landau oscillators, trained end to end on sequential MNIST,
-IMDb sentiment classification and Mackey-Glass forecasting. Code for the paper *TBD* (IFISC).
+Official code for the paper:
 
-Each hidden unit is a complex oscillator
+> **Matching Physical Dynamics to Computational Tasks in Oscillator Networks**
+> Sándor Battaglini-Fischer, Miguel C. Soriano, Raul De Palma Aristides, Ingo Fischer, and Claudio R. Mirasso
+> Institute for Cross-Disciplinary Physics and Complex Systems (IFISC), CSIC–UIB, Palma de Mallorca, Spain
 
-    dz/dt = (λ + iω) z + (γ_r + iγ_i) |z|² z + α tanh(W_in x + W_rec [Re z, Im z] / √N)
+Companion resources:
+- **Interactive companion website:** https://personal.ifisc.uib-csic.es/sandor/stuart-landau-network-explorer/
+- **Single-oscillator regime visualizer:** https://github.com/sandor-battaglini-fischer/sl-osc-webapp
 
-integrated with explicit Euler steps of size `h`. Only the input, recurrent and readout weights are
-trained; `λ, ω, γ_r, γ_i, α, h` are fixed hyperparameters. `--dynamics` selects the full model
-(`sl`), the same model without the cubic term (`lo`), or a damped harmonic oscillator with matching
-linear poles (`dho`). `--no-tanh` removes the input nonlinearity.
+## Model
+
+The Stuart–Landau Recurrent Neural Network (SL-RNN) couples $N$ homogeneous complex oscillators:
+
+$$\dot{\mathbf{z}}(t) = (\lambda + i\omega)\mathbf{z}(t) + (\gamma_{\text{real}} + i\gamma_{\text{imag}})|\mathbf{z}(t)|^2 \odot \mathbf{z}(t) + \alpha \tanh\!\left(\mathbf{W}_{\text{in}}\mathbf{u}(t) + \mathbf{b} + \frac{1}{\sqrt{N}}\mathbf{W}_{\text{rec}}\begin{bmatrix}\mathbf{z}_{\text{real}}(t)\\\mathbf{z}_{\text{imag}}(t)\end{bmatrix}\right)$$
+
+Only the input, recurrent, and final-step linear readout weights are trained end-to-end via backpropagation through time (AdamW); the physical oscillator parameters $(\lambda, \omega, \gamma_{\text{real}}, \gamma_{\text{imag}}, \alpha)$ are held fixed. All paper results use fourth-order Runge–Kutta (RK4) integration with step size $h = 1.0$, weak input drive $\alpha = 0.04$, and isochronous nodes ($\gamma_{\text{imag}} = 0$).
+
+- `--dynamics` selects the full Stuart–Landau node (`sl`), the linear oscillator without the cubic term (`lo`), or the damped harmonic oscillator (`dho`, HORN with matched linear eigenvalues and $2N$ position+velocity readout).
+- `--no-tanh` removes the input/recurrent $\tanh$ nonlinearity.
+- `models/slon_fast.cpp` provides a fused C++ CPU kernel for RK4 forward and analytical backward passes.
 
 ## Setup
 
-Dependencies are pinned in `uv.lock` (Python 3.12, PyTorch with CUDA on Linux). With
-[uv](https://docs.astral.sh/uv/):
+Dependencies are pinned in `uv.lock` (Python 3.12, PyTorch with CUDA on Linux). With [uv](https://docs.astral.sh/uv/):
 
 ```bash
-source env.sh && uv sync   # once: installs the locked versions
-source env.sh              # in every shell or job: activates the environment
+source env.sh && uv sync   # once: installs the locked environment
+source env.sh              # activate environment in each shell or job
 ```
 
-`env.sh` uses `.venv` in the repository; on the TalaIA cluster it puts the venv and caches on `/projects`.
-
-Figures use LaTeX text rendering, so a TeX installation is needed for plotting. MNIST, IMDb and GloVe
-are downloaded into `data/` on first use; Mackey-Glass is generated. Run everything from the
-repository root; outputs go to `results/`.
-
-## Training
+Optional: compile the fused C++ CPU kernel (takes < 1 s with `g++`):
 
 ```bash
-python training/train_smnist.py --epochs 50 --num-hidden 50 --lambda-param -0.04
-python training/train_imdb.py --epochs 20 --num-hidden 50
-python training/train_mackey_glass.py --epochs 100 --num-hidden 50 --horizon 25 --input-length 100
-python training/train_smnist_pixel_values.py --epochs 20     # reconstruct the whole image from the final state
+python models/build_slon_fast.py
 ```
 
-Each run writes `log.txt`, `metrics.json`, checkpoints and per-epoch figures (state space, PCA and
-correlation dimension, Lyapunov exponents) to `results/<task>/<timestamp>/`. `--sweep-mode` keeps only
-`log.txt` and `metrics.json`; `--output-dir` fixes the run directory. See `--help` for all options.
+Figures use LaTeX text rendering, so a TeX installation is required for plotting. MNIST, IMDb, and GloVe (6B, 100d) are downloaded into `data/` on first use; Mackey–Glass time series are generated automatically. Run all commands from the repository root; outputs are written to `results/`.
 
-## Experiments
+## Quick Start (Training)
 
-| Script | What it runs |
-| --- | --- |
-| `experiments/grid_search/lga_grid.py local` | λ × γ_r × γ_i × α grid with several seeds, plus heatmaps |
-| `experiments/sweeps/scaling_sweep.py` | hidden size N |
-| `experiments/sweeps/nonlinearity_ablation_sweep.py` | `sl` / `lo` / `dho`, with and without tanh |
-| `experiments/sweeps/param_sweep.py --param {omega,alpha}` | natural frequency or input gain |
-| `experiments/mg_comparison.py` | Mackey-Glass over horizons, τ and removed Fourier modes |
+```bash
+python training/train_imdb.py --integrator rk4 --h 1.0 --epochs 40 --num-hidden 128 --lambda-param -0.05 --alpha 0.04
+python training/train_smnist.py --integrator rk4 --h 1.0 --epochs 40 --num-hidden 128 --lambda-param 0.0 --alpha 0.04
+python training/train_mackey_glass.py --integrator rk4 --h 1.0 --epochs 40 --num-hidden 128 --horizon 25 --input-length 50 --lambda-param -0.05 --alpha 0.04
+python training/train_smnist_pixel_values.py --epochs 20
+```
 
-The sweeps call the training scripts, keep their results in `--sweep-dir`, resume with
-`--skip-existing` and redraw figures with `--plot-only`. `lga_grid.py` resumes from its `--run-dir`
-and redraws with `lga_grid.py aggregate`. `scripts/` has Slurm wrappers for the grid and the ablation.
+Each run writes `log.txt`, `metrics.json`, checkpoints, and diagnostics to `results/<task>/<timestamp>/`. Pass `--sweep-mode` to save only `log.txt` and `metrics.json`, or `--output-dir` to set a fixed destination. See `--help` on each script for all options.
 
-## Analysis
+## Reproducing Paper Figures
 
-| Script | Input |
-| --- | --- |
-| `analysis/readout_state_analysis.py` | a trained run: node trajectories, final state, t-SNE, decision boundary |
-| `analysis/memory_capacity.py` | a trained run or a fresh model: Jaeger memory capacity |
-| `analysis/autonomous_dynamics.py` | a trained run or a fresh model: driven vs input-free dynamics |
-| `analysis/input_signal_analysis.py` | pre-nonlinearity input statistics per task |
-| `analysis/network_utilisation.py` | full runs per task and a scaling sweep: dimension and weight usage |
-| `analysis/mg_horizon_comparison.py` | `mg_comparison.py` output |
-| `analysis/dynamics/` | bifurcation and regime diagrams of a single oscillator |
-| `scripts/plot_parameters_retrospective.py` | a trained run: redraw the weight and parameter plots |
+All experiments follow the training and sweep protocols in Appendix A (Tables IV and V) of the manuscript.
 
-`scripts/mc_pipeline_*.sh` train a model and compute its memory capacity in one go.
+### Main Text
 
-## Reproducing the figures
+| Figure / Table | Description | Script(s) |
+| --- | --- | --- |
+| Fig. 1 | Isolated Stuart–Landau bifurcation diagram | `analysis/dynamics/stuart_landau_bifurcation.py --analytic-only` |
+| Fig. 3 | Input signals for IMDb, sMNIST, and Mackey–Glass | `analysis/input_signal_analysis.py compare` and `... mg` |
+| Table I & Fig. 4 | Best models ($N=128$) & 2D $(\lambda, \gamma_{\text{real}})$ regime maps | `analysis/prx_revision/phase4_paper_runner.py`, `analysis/prx_revision/phase4_paper_plots.py` |
+| Fig. 5 | Network-size scaling & nonlinearity ablation summary | `analysis/prx_revision/phase5_full_fig5_fig6.py`, `analysis/prx_revision2/plot_fig5_fig6_summary.py` |
+| Fig. 6 | Mackey–Glass forecast-horizon dependence ($H \le 50$) | `analysis/prx_revision/phase3_task5_mg_horizon.py`, `analysis/prx_revision2/plot_fig_s4_vertical.py` |
+| Fig. 7 | PCA of trained final states $z(T)$ | `analysis/prx_revision/phase4_fig7_pca.py` |
+| Fig. 8 | Finite-sequence reset IPC & mean memory lag across $\lambda$ | `analysis/prx_revision2/compute_reset_ipc_split.py`, `analysis/prx_revision2/plot_capacity_handoff_single_split.py` |
+| Fig. 9 | Trained final-state amplitude & phase-alignment distributions | `analysis/prx_revision/phase4_imdb_vs_smnist_amp_phase.py`, `analysis/prx_revision2/plot_amp_phase_dist_compact.py` |
 
-Settings follow Tables IV and V of the paper. Grid and sweep scripts write their figures into their run directory.
+### Supplemental Material
 
-| Figure | Command |
-| --- | --- |
-| 1 | `python analysis/dynamics/stuart_landau_bifurcation.py --analytic-only` |
-| 3 | `python analysis/input_signal_analysis.py compare` and `... mg` |
-| 4 | `PRESET=regime ./scripts/submit_lga_grid.sh`, then `lga_grid.py summary --run-dirs results/grid_search/regime_*` |
-| 5 | `python experiments/sweeps/scaling_sweep.py --epochs 40 --horizons 1 25` |
-| 6 | `python experiments/sweeps/nonlinearity_ablation_sweep.py --epochs 200 --horizons 1 25` |
-| S8, S9 | the same two sweeps with `--tasks mackey_glass --horizons 1 5 10 15 20 25 30 40 50` |
-| 7, 9, 10 | `python analysis/readout_state_analysis.py --task {imdb,smnist,mackey_glass} --run-dir <run>` |
-| 8 | `python analysis/dynamics/analytical_stuart_landau_regimes.py` |
-| S1 | `python experiments/sweeps/param_sweep.py --param omega` |
-| S2–S5 | `PRESET=alpha ./scripts/submit_lga_grid.sh`, then `lga_grid.py summary --run-dirs results/grid_search/alpha_*` |
-| S6 | `sbatch scripts/weight_variance_runs.sbatch`, then `analysis/network_utilisation.py --variance-runs ...` |
-| S7 | `python training/train_smnist_pixel_values.py` |
-| S7 (frozen embeddings) | `python training/train_imdb.py --num-hidden 9 --lambda-param -0.08 --gamma-imag 0.08 --early-stop-patience 10 --freeze-embedding` |
+| Figure | Description | Script(s) |
+| --- | --- | --- |
+| Fig. S1 | Autonomous ($u(t)=0$) trained network vs. isolated node maps | `analysis/prx_revision/phase2_autonomous_regime_maps.py` |
+| Fig. S2 | Full $(\lambda, \gamma_{\text{real}})$ maps across $N \in \{1, 2, 4, 9, 50\}$ | `analysis/prx_revision/phase6_regime_maps_by_N.py` |
+| Figs. S3–S4 | Full training curves for scaling and nonlinearity ablation | `analysis/prx_revision/phase5_full_fig5_fig6.py` |
+| Fig. S5 | sMNIST pixel-value reconstruction from final state $z(T)$ | `training/train_smnist_pixel_values.py` |
+| Fig. S6 | sMNIST input periodicity & frequency-matching controls | `analysis/prx_revision/phase2_train_runner.py`, `analysis/prx_revision/phase2_analyze.py` |
+| Fig. S7 | IMDb frozen-embedding & linear/leaky-integrator baselines | `analysis/prx_revision/phase3_task4_imdb_full.py` |
+| Figs. S8–S9 | Detailed amplitude/phase logit-margin scatter & polar distributions | `analysis/prx_revision/phase4_imdb_vs_smnist_amp_phase.py`, `analysis/prx_revision2/plot_amp_phase_dist_compact.py` |
+| Fig. S10 | Standard continuous-driving IPC & ESP diagnostic (untrained) | `analysis/prx_revision/phase3_task6_ipc.py` |
+| Fig. S11 | Standard IPC of trained vs. untrained networks | `analysis/prx_revision/phase3_task6_ipc_trained.py` |
+| Fig. S12 | Fading-memory to phase-clock handoff under fixed initial state | `analysis/prx_revision/phase3_task6c_handoff.py` |
 
-## Layout
+Slurm job templates for cluster execution are provided in `scripts/prx_revision/`.
+
+## Repository Layout
 
 ```
-models/       SLON (Stuart-Landau) and HORN (damped harmonic oscillator)
-training/     one script per task
-experiments/  grid search and sweeps built on the training scripts
-analysis/     figures from trained runs or from the oscillator equations
-utils/        model factory, run directories, manifold analysis, plotting
-examples/     response of a small untrained network to a sine pulse
+models/        SLON (Stuart–Landau), HORN (damped harmonic oscillator), and fused C++ RK4 kernel
+training/      Standalone training scripts for IMDb, sMNIST, Mackey–Glass, and sMNIST pixel reconstruction
+experiments/   Grid search, scaling, nonlinearity ablation, and parameter sweep frameworks
+analysis/      Paper figure generation, dynamics, IPC, and readout-state analysis scripts
+scripts/       Slurm batch scripts for reproducing sweeps and paper figures on HPC clusters
+utils/         Model factory, run directory management, manifold analysis, and plotting utilities
+examples/      Minimal example of an untrained network driven by a sine pulse
 ```
 
 ## Citation
 
 ```bibtex
-@article{slon2026,
-  title   = {TBD},
-  author  = {TBD},
-  journal = {TBD},
+@article{battaglini_fischer_2026_slrnn,
+  title   = {Matching Physical Dynamics to Computational Tasks in Oscillator Networks},
+  author  = {Battaglini-Fischer, S{\'a}ndor and Soriano, Miguel C. and De Palma Aristides, Raul and Fischer, Ingo and Mirasso, Claudio R.},
   year    = {2026}
 }
 ```
+
+## License
+
+Released under the [MIT License](LICENSE).

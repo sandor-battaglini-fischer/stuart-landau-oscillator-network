@@ -57,7 +57,7 @@ def r2_pct(y_true, y_pred):
 def get_specs():
     specs = []
     for H in HORIZONS:
-        for N in (10, 50):
+        for N in (1, 4, 10, 50):
             for lam in LAMS_SL:
                 for seed in SEEDS:
                     ltag = f"{lam:+.2f}".replace("+", "pos").replace("-", "neg").replace(".", "p")
@@ -249,9 +249,14 @@ def compute_baselines():
 
 def analyze():
     os.makedirs(OUT_BASE, exist_ok=True)
-    baselines = compute_baselines()
-    with open(os.path.join(OUT_BASE, "baselines.json"), "w") as f:
-        json.dump(baselines, f, indent=2)
+    bpath = os.path.join(OUT_BASE, "baselines.json")
+    if os.path.isfile(bpath):
+        with open(bpath) as f:
+            baselines = {int(k): v for k, v in json.load(f).items()}
+    else:
+        baselines = compute_baselines()
+        with open(bpath, "w") as f:
+            json.dump(baselines, f, indent=2)
 
     rows = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(OUT_BASE, "*", "run_summary.json")))]
     by_key = defaultdict(list)
@@ -282,77 +287,158 @@ def analyze():
                 test_m[H], test_s[H] = tm, ts
         return best_lam, test_m, test_s
 
+    bl_sl1, tm_sl1, ts_sl1 = pick_best("sl", True, 1, LAMS_SL)
+    bl_sl4, tm_sl4, ts_sl4 = pick_best("sl", True, 4, LAMS_SL)
     bl_sl10, tm_sl10, ts_sl10 = pick_best("sl", True, 10, LAMS_SL)
     bl_sl50, tm_sl50, ts_sl50 = pick_best("sl", True, 50, LAMS_SL)
     bl_lo50, tm_lo50, ts_lo50 = pick_best("lo", False, 50, LAMS_LO)
 
-    md = ["# Phase 3 / Task 5 — Mackey-Glass Forecast Horizon Dependence (`rk4_h1`, `strict_windows=True`)\n"]
-    md.append("| $H$ | Persistence $R^2$ (%) | Ridge $R^2$ (%) | SL $N=10$ (val-best $\\lambda$) | SL $N=50$ (val-best $\\lambda$) | LO w/o tanh $N=50$ (val-best $\\lambda$) |")
-    md.append("| :---: | :---: | :---: | :---: | :---: | :---: |")
+    def pers_skill_pct(model_r2_pct, pers_r2_pct):
+        """Persistence-relative skill: 1 - MSE_model / MSE_pers = 1 - (1 - R2_m)/(1 - R2_p)."""
+        denom = 100.0 - pers_r2_pct
+        if denom <= 0.0:
+            return float("nan")
+        return 100.0 * (1.0 - (100.0 - model_r2_pct) / denom)
+
+    md = ["# Phase 3 / Task 5 — Mackey-Glass Forecast Horizon Dependence (`rk4_h1`, `strict_windows=True`, $L=50$)\n"]
+    md.append("| $H$ | Persistence $R^2$ (%) | Ridge $R^2$ (%) | SL $N=1$ (val-best $\\lambda$) | SL $N=4$ (val-best $\\lambda$) | SL $N=10$ (val-best $\\lambda$) | SL $N=50$ (val-best $\\lambda$) | LO w/o tanh $N=50$ (val-best $\\lambda$) | SL $N=50$ Skill vs Pers. (%) |")
+    md.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for H in HORIZONS:
         b = baselines[H]
+        s1 = f"{tm_sl1[H]:.2f} ± {ts_sl1[H]:.2f} (`{bl_sl1[H]:+.2f}`)" if H in tm_sl1 else "-"
+        s4 = f"{tm_sl4[H]:.2f} ± {ts_sl4[H]:.2f} (`{bl_sl4[H]:+.2f}`)" if H in tm_sl4 else "-"
         s10 = f"{tm_sl10[H]:.2f} ± {ts_sl10[H]:.2f} (`{bl_sl10[H]:+.2f}`)" if H in tm_sl10 else "-"
         s50 = f"**{tm_sl50[H]:.2f} ± {ts_sl50[H]:.2f}** (`{bl_sl50[H]:+.2f}`)" if H in tm_sl50 else "-"
         l50 = f"{tm_lo50[H]:.2f} ± {ts_lo50[H]:.2f} (`{bl_lo50[H]:+.2f}`)" if H in tm_lo50 else "-"
-        md.append(f"| {H} | {b['persistence_test_r2']:.2f} | {b['ridge_test_r2']:.2f} | {s10} | {s50} | {l50} |")
+        sk = f"{pers_skill_pct(tm_sl50[H], b['persistence_test_r2']):.1f}" if H in tm_sl50 else "-"
+        md.append(f"| {H} | {b['persistence_test_r2']:.2f} | {b['ridge_test_r2']:.2f} | {s1} | {s4} | {s10} | {s50} | {l50} | {sk} |")
 
     with open(os.path.join(OUT_BASE, "summary.md"), "w") as f:
         f.write("\n".join(md) + "\n")
 
-    plt.rcParams["text.usetex"] = False
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.2), constrained_layout=True)
+    from analysis.prx_revision._plot_style import PALETTE, paper_rc, pct_str, save_prx_figure
 
-    # Panel A: Best val lambda vs H
-    ax = axes[0]
-    for lbl, bl, col, mk in (("SL N=50", bl_sl50, "#1b9e77", "s"),
-                             ("SL N=10", bl_sl10, "#d95f02", "o"),
-                             ("LO w/o tanh N=50", bl_lo50, "#7570b3", "^")):
-        hs = sorted(bl.keys())
-        if hs:
-            ax.plot(hs, [bl[h] for h in hs], marker=mk, lw=1.8, color=col, label=lbl)
-    ax.axhline(0.0, color="gray", ls=":", lw=1.1)
-    ax.set_xlabel("Forecast horizon $H$")
-    ax.set_ylabel(r"Val-best $\lambda$")
-    ax.set_title(r"A. Optimal $\lambda$ vs Horizon $H$")
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+    pct = pct_str()
+    rc = paper_rc(**{
+        "font.size": 22,
+        "axes.titlesize": 24,
+        "axes.labelsize": 24,
+        "xtick.labelsize": 20,
+        "ytick.labelsize": 20,
+        "legend.fontsize": 17.5,
+    })
+    fig_png = os.path.join(PROJECT_ROOT, "results", "prx_revision", "figures_png", "09_mg_horizon_dependence.png")
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(1, 3, figsize=(20.5, 6.6), sharey=True, constrained_layout=True)
+        fig.set_constrained_layout_pads(w_pad=0.10, h_pad=0.12, wspace=0.05)
 
-    # Panel B: R^2 vs H by N
-    ax = axes[1]
-    for lbl, tm, ts, col, mk in (("SL N=50", tm_sl50, ts_sl50, "#1b9e77", "s"),
-                                 ("SL N=10", tm_sl10, ts_sl10, "#d95f02", "o")):
-        hs = sorted(tm.keys())
-        if hs:
-            ax.errorbar(hs, [tm[h] for h in hs], yerr=[ts[h] for h in hs], marker=mk, lw=1.8, capsize=3, color=col, label=lbl)
-    ax.set_xlabel("Forecast horizon $H$")
-    ax.set_ylabel(r"Test $R^2$ (%)")
-    ax.set_title(r"B. SLON $R^2$ vs $H$ by Network Size $N$")
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=8.5)
+        legend_kw = dict(
+            frameon=True, facecolor="white", framealpha=1.0,
+            edgecolor="#cccccc", borderpad=0.45, handlelength=2.0, labelspacing=0.35,
+        )
 
-    # Panel C: Nonlinear vs Linear vs Baselines
-    ax = axes[2]
-    hs_sl = sorted(tm_sl50.keys())
-    if hs_sl:
-        ax.errorbar(hs_sl, [tm_sl50[h] for h in hs_sl], yerr=[ts_sl50[h] for h in hs_sl],
-                    marker="s", lw=2.0, capsize=3, color="#1b9e77", label="SL N=50 (nonlinear)")
-    hs_lo = sorted(tm_lo50.keys())
-    if hs_lo:
-        ax.errorbar(hs_lo, [tm_lo50[h] for h in hs_lo], yerr=[ts_lo50[h] for h in hs_lo],
-                    marker="^", lw=1.8, capsize=3, color="#7570b3", label="LO w/o tanh N=50 (linear)")
-    ax.plot(HORIZONS, [baselines[h]["ridge_test_r2"] for h in HORIZONS],
-            marker="d", lw=1.6, ls="--", color="#2166ac", label="Linear Ridge Regression")
-    ax.plot(HORIZONS, [baselines[h]["persistence_test_r2"] for h in HORIZONS],
-            marker="x", lw=1.4, ls=":", color="#636363", label="Persistence $\\hat{y}=u(T)$")
-    ax.set_xlabel("Forecast horizon $H$")
-    ax.set_ylabel(r"Test $R^2$ (%)")
-    ax.set_title("C. Nonlinear vs Linear vs Baselines")
-    ax.set_ylim(-50, 105)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=7.8)
+        # Panel (a): Bifurcation regime dependence (SL N=50 across lambda)
+        ax = axes[0]
+        lam_styles = [
+            (0.00, r"$\lambda = 0.00$", PALETTE["red"], "s", "-", 2.6),
+            (-0.05, r"$\lambda = -0.05$", PALETTE["amber"], "o", "-", 2.3),
+            (-0.10, r"$\lambda = -0.10$", PALETTE["green"], "^", "-", 2.3),
+            (-0.20, r"$\lambda = -0.20$", PALETTE["blue"], "v", "-", 2.3),
+            (0.10, r"$\lambda = +0.10$", PALETTE["purple"], "D", "--", 2.3),
+        ]
+        for lam, lbl, col, mk, ls, lw in lam_styles:
+            hs, means, stds = [], [], []
+            for H in HORIZONS:
+                rs = by_key.get(("sl", True, 50, H, lam), [])
+                if rs:
+                    m, s, _ = ms([r["test_at_best_val_pct"] for r in rs])
+                    if np.isfinite(m):
+                        hs.append(H)
+                        means.append(m)
+                        stds.append(s)
+            if hs:
+                m_arr = np.array(means)
+                s_arr = np.array(stds)
+                ax.fill_between(
+                    hs, m_arr - s_arr, np.minimum(m_arr + s_arr, 100.0),
+                    color=col, alpha=0.14, linewidth=0,
+                )
+                ax.plot(
+                    hs, m_arr, marker=mk, markersize=7.5, lw=lw, ls=ls,
+                    color=col, label=lbl,
+                )
+        ax.set_ylabel(rf"Test $R^2$ ({pct})")
+        ax.set_title(r"(a) Bifurcation Regime ($N=50$)", loc="left", pad=12)
+        ax.legend(loc="lower left", **legend_kw)
 
-    fig.savefig(os.path.join(OUT_BASE, "mg_horizon_dependence.pdf"), bbox_inches="tight")
-    plt.close(fig)
+        # Panel (b): Network size scaling (val-best lambda per N, H)
+        ax = axes[1]
+        size_series = [
+            (r"SL ($N=50$)", tm_sl50, ts_sl50, PALETTE["red"], "s", "-", 2.6),
+            (r"SL ($N=10$)", tm_sl10, ts_sl10, PALETTE["amber"], "o", "-", 2.3),
+            (r"SL ($N=4$)", tm_sl4, ts_sl4, PALETTE["green"], "^", "-", 2.3),
+            (r"SL ($N=1$)", tm_sl1, ts_sl1, PALETTE["blue"], "v", "-", 2.3),
+        ]
+        for lbl, tm, ts, col, mk, ls, lw in size_series:
+            hs = sorted(tm.keys())
+            if hs:
+                m_arr = np.array([tm[h] for h in hs])
+                s_arr = np.array([ts[h] for h in hs])
+                ax.fill_between(
+                    hs, m_arr - s_arr, np.minimum(m_arr + s_arr, 100.0),
+                    color=col, alpha=0.14, linewidth=0,
+                )
+                ax.plot(
+                    hs, m_arr, marker=mk, markersize=7.5, lw=lw, ls=ls,
+                    color=col, label=lbl,
+                )
+        ax.set_title(r"(b) Network Size Scaling", loc="left", pad=12)
+        ax.legend(loc="lower left", **legend_kw)
+
+        # Panel (c): Nonlinear SL vs linear & persistence baselines
+        ax = axes[2]
+        hs_sl = sorted(tm_sl50.keys())
+        if hs_sl:
+            m_arr = np.array([tm_sl50[h] for h in hs_sl])
+            s_arr = np.array([ts_sl50[h] for h in hs_sl])
+            ax.fill_between(
+                hs_sl, m_arr - s_arr, np.minimum(m_arr + s_arr, 100.0),
+                color=PALETTE["red"], alpha=0.14, linewidth=0,
+            )
+            ax.plot(
+                hs_sl, m_arr, marker="s", markersize=7.5, lw=2.6,
+                color=PALETTE["red"], label=r"SL ($N=50$)",
+            )
+        ax.plot(
+            HORIZONS, [baselines[h]["ridge_test_r2"] for h in HORIZONS],
+            marker="d", markersize=7.0, lw=2.3, ls="--", color=PALETTE["blue"],
+            label=r"Linear ridge ($L=50$)",
+        )
+        hs_lo = sorted(tm_lo50.keys())
+        if hs_lo:
+            m_arr = np.array([tm_lo50[h] for h in hs_lo])
+            s_arr = np.array([ts_lo50[h] for h in hs_lo])
+            ax.fill_between(
+                hs_lo, m_arr - s_arr, np.minimum(m_arr + s_arr, 100.0),
+                color=PALETTE["purple"], alpha=0.14, linewidth=0,
+            )
+            ax.plot(
+                hs_lo, m_arr, marker="^", markersize=7.5, lw=2.3,
+                color=PALETTE["purple"], label=r"LO w/o tanh ($N=50$)",
+            )
+        ax.set_title("(c) Nonlinear vs. Linear Baselines", loc="left", pad=12)
+        ax.legend(loc="lower left", **legend_kw)
+
+        for ax in axes:
+            ax.axhline(0.0, color=PALETTE["gray"], ls="-", lw=0.9, alpha=0.45, zorder=0)
+            ax.set_xticks(HORIZONS)
+            ax.set_xlim(-1.5, 52.5)
+            ax.set_ylim(-5, 105)
+            ax.set_yticks([0, 20, 40, 60, 80, 100])
+            ax.set_xlabel(r"Forecast horizon $H$")
+            ax.grid(alpha=0.28)
+
+        save_prx_figure(fig, os.path.join(OUT_BASE, "mg_horizon_dependence.png"), fig_png)
     print(f"[Task5] Analyzed {len(rows)} runs + baselines -> {OUT_BASE}")
 
 

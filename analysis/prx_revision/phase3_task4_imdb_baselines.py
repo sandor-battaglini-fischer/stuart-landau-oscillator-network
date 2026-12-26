@@ -340,22 +340,36 @@ def analyze():
     with open(os.path.join(OUT_BASE, "summary.md"), "w") as f:
         f.write("\n".join(md) + "\n")
 
-    plt.rcParams["text.usetex"] = False
-    fig, ax = plt.subplots(figsize=(7.2, 4.2), constrained_layout=True)
-    x = np.arange(len(labels))
-    colors = ["#7570b3", "#d95f02", "#2166ac", "#1b9e77"]
-    ax.bar(x, means, yerr=stds, capsize=4, color=colors, edgecolor="black", linewidth=0.6)
-    ax.set_xticks(x)
-    ax.set_xticklabels(["Mean Pool\n+ Linear", f"2D Leaky\n(lam={best_leak:+.2f})" if best_leak else "2D Leaky",
-                        "LO w/o tanh\n(N=1)", "Full SL\n(N=1)"])
-    ax.set_ylabel("IMDb Test Accuracy (%)")
-    ax.set_ylim(75, 90)
-    ax.set_title("Phase 3 / Task 4: IMDb Linear vs Minimal Oscillator Baselines (5 seeds)")
-    ax.grid(axis="y", alpha=0.3)
-    for i, (m, s) in enumerate(zip(means, stds)):
-        ax.text(i, m + s + 0.3, f"{m:.2f}%", ha="center", va="bottom", fontsize=9)
-    fig.savefig(os.path.join(OUT_BASE, "imdb_linear_baselines.pdf"), bbox_inches="tight")
-    plt.close(fig)
+    from analysis.prx_revision._plot_style import PALETTE, paper_rc, pct_str, save_prx_figure
+
+    pct = pct_str()
+    rc = paper_rc(**{
+        "font.size": 23,
+        "axes.titlesize": 24,
+        "axes.labelsize": 25,
+        "xtick.labelsize": 19,
+        "ytick.labelsize": 21,
+    })
+    fig_png = os.path.join(PROJECT_ROOT, "results", "prx_revision", "figures_png", "08_imdb_linear_baselines.png")
+    with plt.rc_context(rc):
+        fig, ax = plt.subplots(figsize=(8.8, 5.8), constrained_layout=True)
+        x = np.arange(len(labels))
+        colors = [PALETTE["purple"], PALETTE["amber"], PALETTE["blue"], PALETTE["red"]]
+        ax.bar(x, means, yerr=stds, capsize=6, color=colors, edgecolor="black", linewidth=0.9)
+        ax.set_xticks(x)
+        ax.set_xticklabels([
+            "Mean Pool\n+ Linear",
+            rf"2D Leaky" + "\n" + rf"($\lambda={best_leak:+.2f}$)" if best_leak is not None else "2D Leaky",
+            "LO w/o tanh\n($N=1$)",
+            "Full SL\n($N=1$)",
+        ])
+        ax.set_ylabel(f"Test accuracy ({pct})")
+        ax.set_ylim(75, 90)
+        ax.set_title("IMDb: Linear vs Minimal Baselines", loc="left", pad=10)
+        ax.grid(axis="y", alpha=0.3)
+        for i, (m, s) in enumerate(zip(means, stds)):
+            ax.text(i, m + s + 0.35, f"{m:.2f}{pct}", ha="center", va="bottom", fontsize=19)
+        save_prx_figure(fig, os.path.join(OUT_BASE, "imdb_linear_baselines.png"), fig_png)
     print(f"[Task4] Analyzed {len(rows)} runs -> {OUT_BASE}")
 
 

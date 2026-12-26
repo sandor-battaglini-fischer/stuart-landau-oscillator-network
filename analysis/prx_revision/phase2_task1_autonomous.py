@@ -7,6 +7,7 @@ Evaluates both legacy euler_h1 checkpoints and new rk4_h1 checkpoints under:
   - bias-only control (W_rec = 0, keep b)
   - recurrence-only control (keep W_rec, b = 0)
 """
+import argparse
 import csv
 import glob
 import json
@@ -25,11 +26,13 @@ from torch.utils.data import DataLoader
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, PROJECT_ROOT)
 
+from analysis.prx_revision._plot_style import PALETTE, paper_rc, save_prx_figure
 from training.train_imdb import SLONWithEmbedding, collate_batch, load_imdb_data
 from training.train_mackey_glass import build_dataloaders as build_mg_loaders
 from utils.model_factory import build_oscillator
 
 OUT_DIR = os.path.join(PROJECT_ROOT, "results", "prx_revision", "task1_autonomous")
+FIG_PNG = os.path.join(PROJECT_ROOT, "results", "prx_revision", "figures_png", "03_autonomous_traces.png")
 DATA_DIR = os.path.join(PROJECT_ROOT, "data")
 
 
@@ -149,23 +152,29 @@ def evolve_autonomous(core, zr0, zi0, T_auto=1000, integ="rk4", h=0.05, K=20,
                       zero_wrec=False, zero_bias=False):
     """Evolve u(t) = 0 for T_auto unit-time steps, recording state at every unit time."""
     B, N = zr0.shape
-    zr, zi = zr0.clone(), zi0.clone()
+    zr = zr0.detach().cpu().numpy().astype(np.float32, copy=True)
+    zi = zi0.detach().cpu().numpy().astype(np.float32, copy=True)
 
     # Effective constant bias from i2h(0) + gain_rec * h2h.bias
-    b_i2h = core.i2h.bias if (core.i2h.bias is not None and not zero_bias) else torch.zeros(N)
-    b_h2h = core.h2h.bias if (core.h2h.bias is not None and not zero_bias) else torch.zeros(N)
-    w_h2h = torch.zeros_like(core.h2h.weight) if zero_wrec else core.h2h.weight
-    w_r_t = w_h2h[:, :N].t().contiguous()
-    w_i_t = w_h2h[:, N:].t().contiguous()
-    const_b = b_i2h + core.gain_rec * b_h2h
+    b_i2h = core.i2h.bias.detach().cpu().numpy() if (core.i2h.bias is not None and not zero_bias) else np.zeros(N, dtype=np.float32)
+    b_h2h = core.h2h.bias.detach().cpu().numpy() if (core.h2h.bias is not None and not zero_bias) else np.zeros(N, dtype=np.float32)
+    w_h2h = np.zeros_like(core.h2h.weight.detach().cpu().numpy()) if zero_wrec else core.h2h.weight.detach().cpu().numpy()
+    w_r_t = np.ascontiguousarray(w_h2h[:, :N].T, dtype=np.float32)
+    w_i_t = np.ascontiguousarray(w_h2h[:, N:].T, dtype=np.float32)
+    const_b = (b_i2h + core.gain_rec * b_h2h).astype(np.float32)
 
-    lam, om = core.lambda_param, core.omega_param
-    gr, gi = core.gamma_real, core.gamma_imag
-    gain, alpha, use_tanh, lin = core.gain_rec, core.alpha, core.use_tanh, core.linear_dynamics
+    lam = np.float32(core.lambda_param)
+    om = np.float32(core.omega_param)
+    gr = np.float32(core.gamma_real)
+    gi = np.float32(core.gamma_imag)
+    gain = np.float32(core.gain_rec)
+    alpha = np.float32(core.alpha)
+    use_tanh = core.use_tanh
+    lin = core.linear_dynamics
 
     def rhs(xr, xi):
         pre = const_b + gain * (xr @ w_r_t + xi @ w_i_t)
-        f = alpha * torch.tanh(pre) if use_tanh else alpha * pre
+        f = alpha * np.tanh(pre) if use_tanh else alpha * pre
         dr = lam * xr - om * xi + f
         di = lam * xi + om * xr
         if not lin:
@@ -174,28 +183,30 @@ def evolve_autonomous(core, zr0, zi0, T_auto=1000, integ="rk4", h=0.05, K=20,
             di = di + (gr * xi + gi * xr) * r2
         return dr, di
 
-    rec_r = torch.zeros(B, T_auto, N)
-    rec_i = torch.zeros(B, T_auto, N)
-    half_h, sixth_h = 0.5 * h, h / 6.0
+    rec_r = np.zeros((B, T_auto, N), dtype=np.float32)
+    rec_i = np.zeros((B, T_auto, N), dtype=np.float32)
+    h32 = np.float32(h)
+    half_h = np.float32(0.5 * h)
+    sixth_h = np.float32(h / 6.0)
 
     for t in range(T_auto):
         if integ == "euler":
             for _ in range(K):
                 dr, di = rhs(zr, zi)
-                zr = zr + h * dr
-                zi = zi + h * di
+                zr = zr + h32 * dr
+                zi = zi + h32 * di
         else:
             for _ in range(K):
                 k1r, k1i = rhs(zr, zi)
                 k2r, k2i = rhs(zr + half_h * k1r, zi + half_h * k1i)
                 k3r, k3i = rhs(zr + half_h * k2r, zi + half_h * k2i)
-                k4r, k4i = rhs(zr + h * k3r, zi + h * k3i)
+                k4r, k4i = rhs(zr + h32 * k3r, zi + h32 * k3i)
                 zr = zr + sixth_h * (k1r + 2.0 * k2r + 2.0 * k3r + k4r)
                 zi = zi + sixth_h * (k1i + 2.0 * k2i + 2.0 * k3i + k4i)
         rec_r[:, t, :] = zr
         rec_i[:, t, :] = zi
 
-    return rec_r.numpy(), rec_i.numpy()
+    return rec_r, rec_i
 
 
 def analyze_trajectory(rec_r, rec_i):
@@ -292,9 +303,159 @@ def collect_specs():
     return specs
 
 
+MISMATCH_PANELS = [
+    (
+        "smnist_lamneg0p10",
+        "smnist",
+        os.path.join(PROJECT_ROOT, "results", "prx_revision", "phase4_paper_figures", "fig4b_smnist_map", "smnist_lamneg0p10_grneg0p10_s0"),
+        r"sMNIST ($\lambda=-0.10$)",
+    ),
+    (
+        "smnist_lampos0p00",
+        "smnist",
+        os.path.join(PROJECT_ROOT, "results", "prx_revision", "phase1_integrator_benchmark", "coupled", "smnist_lampos0p00_rk4_h1"),
+        r"sMNIST ($\lambda=0.00$)",
+    ),
+    (
+        "mg_h25_lamneg0p05",
+        "mg_h25",
+        os.path.join(PROJECT_ROOT, "results", "prx_revision", "phase1_integrator_benchmark", "coupled", "mg_h25_lamneg0p05_rk4_h1"),
+        r"MG $H=25$ ($\lambda=-0.05$)",
+    ),
+    (
+        "imdb_lamneg0p08",
+        "imdb",
+        os.path.join(PROJECT_ROOT, "results", "prx_revision", "phase1_integrator_benchmark", "coupled", "imdb_lamneg0p08_rk4_h1"),
+        r"IMDb ($\lambda=-0.08$)",
+    ),
+]
+
+
+def plot_autonomous_traces(traces_for_plot):
+    from matplotlib.ticker import MaxNLocator
+
+    rc = paper_rc(**{
+        "font.size": 25,
+        "axes.titlesize": 26,
+        "axes.labelsize": 27,
+        "xtick.labelsize": 22,
+        "ytick.labelsize": 22,
+        "legend.fontsize": 25,
+        "figure.titlesize": 30,
+    })
+    cond_styles = [
+        ("full", "Trained network", PALETTE["blue"], "-", 3.0, 0.95),
+        ("isolated", r"Isolated node ($W_{\mathrm{rec}}=0,\ b=0$)", PALETTE["gray"], "--", 2.6, 0.85),
+        ("rec_only", r"Recurrence only ($b=0$)", PALETTE["red"], ":", 2.8, 0.9),
+    ]
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(2, len(MISMATCH_PANELS), figsize=(18.5, 11.0), constrained_layout=True)
+        fig.set_constrained_layout_pads(w_pad=0.14, h_pad=0.16, wspace=0.08, hspace=0.12)
+        t_axis = np.arange(1000)
+        legend_handles = []
+        legend_labels = []
+        for col, (key, _, _, title) in enumerate(MISMATCH_PANELS):
+            ax_amp = axes[0, col]
+            ax_pp = axes[1, col]
+            for cname, clabel, color, ls, lw, alpha in cond_styles:
+                if (key, cname) not in traces_for_plot:
+                    continue
+                xr, xi, amp = traces_for_plot[(key, cname)]
+                h_line, = ax_amp.plot(t_axis, amp, color=color, linestyle=ls, lw=lw, alpha=alpha)
+                if col == 0:
+                    legend_handles.append(h_line)
+                    legend_labels.append(clabel)
+                ax_pp.plot(xr[-300:], xi[-300:], color=color, linestyle=ls, lw=2.2, alpha=alpha)
+                marker = "o" if cname == "full" else ("x" if cname == "isolated" else "s")
+                ax_pp.scatter([xr[-1]], [xi[-1]], color=color, s=90 if cname != "isolated" else 110,
+                              marker=marker, zorder=5)
+
+            top_letters = ["(a)", "(b)", "(c)", "(d)"]
+            bot_letters = ["(e)", "(f)", "(g)", "(h)"]
+            ax_amp.set_title(f"{top_letters[col]} {title}", loc="left", pad=10)
+            ax_amp.set_xlabel(r"Time $t$")
+            ax_amp.set_ylim(bottom=-0.01)
+            ax_amp.set_xticks([0, 500, 1000])
+            ax_amp.yaxis.set_major_locator(MaxNLocator(nbins=4))
+            if col == 0:
+                ax_amp.set_ylabel(r"Mean $|z(t)|$")
+                ax_pp.set_ylabel(r"$\mathrm{Im}(z_0)$")
+            ax_amp.grid(alpha=0.3)
+            ax_pp.set_title(f"{bot_letters[col]} {title}", loc="left", pad=10)
+            ax_pp.set_xlabel(r"$\mathrm{Re}(z_0)$")
+            ax_pp.xaxis.set_major_locator(MaxNLocator(nbins=3))
+            ax_pp.yaxis.set_major_locator(MaxNLocator(nbins=3))
+            ax_pp.set_aspect("equal", adjustable="datalim")
+            ax_pp.grid(alpha=0.3)
+
+        fig.legend(
+            legend_handles, legend_labels,
+            loc="lower center", bbox_to_anchor=(0.5, -0.09),
+            ncol=3, frameon=True, framealpha=0.92, columnspacing=1.6,
+        )
+        fig.suptitle(r"Autonomous Dynamics ($u(t)=0$, RK4 $h=0.05$): Trained Network vs Isolated Node", y=1.04)
+        save_prx_figure(fig, os.path.join(OUT_DIR, "autonomous_traces.png"), FIG_PNG)
+    print(f"Saved autonomous_traces.png & {FIG_PNG}", flush=True)
+
+
+def compute_mismatch_traces(cache_path):
+    traces_for_plot = {}
+    if os.path.isfile(cache_path):
+        d = np.load(cache_path)
+        for k in d.files:
+            key, cname = k.split("__", 1)
+            arr = d[k]
+            traces_for_plot[(key, cname)] = (arr[0], arr[1], arr[2])
+        return traces_for_plot
+
+    save_dict = {}
+    for key, task, rdir, _ in MISMATCH_PANELS:
+        spec = {
+            "label": key,
+            "task": task,
+            "format": "prx",
+            "ckpt_path": os.path.join(rdir, "checkpoint_best.pt"),
+            "config_path": os.path.join(rdir, "config.json"),
+        }
+        core, zr0, zi0, _ = load_checkpoint_spec(spec)
+        # Pick the neuron with largest autonomous amplitude in the full network for a clear phase portrait
+        rec_r_full, rec_i_full = evolve_autonomous(core, zr0, zi0, T_auto=1000, integ="rk4", h=0.05, K=20)
+        node_idx = int(np.argmax(np.mean(np.sqrt(rec_r_full[0, -200:]**2 + rec_i_full[0, -200:]**2), axis=0)))
+        for cname, zw, zb, precomp in (
+            ("full", False, False, (rec_r_full, rec_i_full)),
+            ("isolated", True, True, None),
+            ("rec_only", False, True, None),
+        ):
+            if precomp is not None:
+                rec_r, rec_i = precomp
+            else:
+                rec_r, rec_i = evolve_autonomous(core, zr0, zi0, T_auto=1000, integ="rk4", h=0.05, K=20,
+                                                 zero_wrec=zw, zero_bias=zb)
+            triple = (
+                rec_r[0, :, node_idx],
+                rec_i[0, :, node_idx],
+                np.mean(np.sqrt(rec_r**2 + rec_i**2), axis=(0, 2)),
+            )
+            traces_for_plot[(key, cname)] = triple
+            save_dict[f"{key}__{cname}"] = np.stack(triple, axis=0)
+    np.savez_compressed(cache_path, **save_dict)
+    return traces_for_plot
+
+
 def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--plot-only", action="store_true", help="Only regenerate autonomous_traces plot (using cached or mismatch traces)")
+    args = p.parse_args()
+
     torch.set_num_threads(1)
     os.makedirs(OUT_DIR, exist_ok=True)
+    cache_path = os.path.join(OUT_DIR, "mismatch_traces_cache.npz")
+
+    if args.plot_only:
+        traces_for_plot = compute_mismatch_traces(cache_path)
+        plot_autonomous_traces(traces_for_plot)
+        return
+
     specs = collect_specs()
     print(f"Found {len(specs)} checkpoints for Priority 1A autonomous dynamics", flush=True)
 
@@ -368,38 +529,9 @@ def main():
     with open(os.path.join(OUT_DIR, "summary.md"), "w") as f:
         f.write("\n".join(md) + "\n")
 
-    # Phase-plane & amplitude trace figure for sMNIST (euler_h1 vs rk4_h1 across lam=-0.05, 0.0, +0.10)
-    plt.rcParams["text.usetex"] = False
-    lams_plot = [("lamneg0p05", r"$\lambda=-0.05$"), ("lampos0p00", r"$\lambda=0.00$"), ("lampos0p10", r"$\lambda=+0.10$")]
-    fig, axes = plt.subplots(2, 3, figsize=(13.5, 6.5), constrained_layout=True)
-    t_axis = np.arange(1000)
-    for col, (ltag, lstr) in enumerate(lams_plot):
-        ax_amp = axes[0, col]
-        ax_pp = axes[1, col]
-        for ikey, color, ls in (("euler_h1", "#d95f02", "--"), ("rk4_h1", "#1b9e77", "-")):
-            lbl = f"p1_smnist_{ltag}_{ikey}"
-            if (lbl, "trained_int") in traces_for_plot:
-                xr, xi, amp = traces_for_plot[(lbl, "trained_int")]
-                ax_amp.plot(t_axis, amp, color=color, linestyle=ls, lw=1.4, label=f"{ikey} (trained int)")
-                ax_pp.plot(xr[-200:], xi[-200:], color=color, linestyle=ls, lw=1.1, alpha=0.85, label=f"{ikey} (trained)")
-            if (lbl, "rk4_h005") in traces_for_plot:
-                xr, xi, amp = traces_for_plot[(lbl, "rk4_h005")]
-                ax_amp.plot(t_axis, amp, color=color, linestyle=":", lw=1.6, alpha=0.8, label=f"{ikey} -> RK4 h=0.05")
-                ax_pp.plot(xr[-200:], xi[-200:], color=color, linestyle=":", lw=1.1, alpha=0.7)
-        ax_amp.set_title(f"sMNIST {lstr}: Mean $|z(t)|$")
-        ax_amp.set_xlabel("Autonomous time $t$")
-        if col == 0:
-            ax_amp.set_ylabel("Mean $|z|$")
-            ax_pp.set_ylabel(r"$\mathrm{Im}(z_0)$ (last 200 steps)")
-        ax_amp.grid(alpha=0.3)
-        ax_amp.legend(fontsize=7.2)
-        ax_pp.set_xlabel(r"$\mathrm{Re}(z_0)$ (last 200 steps)")
-        ax_pp.set_aspect("equal", adjustable="datalim")
-        ax_pp.grid(alpha=0.3)
-
-    fig.suptitle("Priority 1A: Autonomous Dynamics of Trained sMNIST Networks ($u(t)=0$, trained integrator vs RK4 $h=0.05$)", fontsize=11)
-    fig.savefig(os.path.join(OUT_DIR, "autonomous_traces.pdf"), bbox_inches="tight")
-    plt.close(fig)
+    if traces_for_plot:
+        np.savez_compressed(cache_path, **{f"{lbl}__{cn}": np.stack(v, axis=0) for (lbl, cn), v in traces_for_plot.items()})
+    plot_autonomous_traces(traces_for_plot)
     print(f"Saved Priority 1A deliverables in {OUT_DIR}", flush=True)
 
 
