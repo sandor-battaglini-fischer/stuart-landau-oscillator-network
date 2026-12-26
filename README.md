@@ -11,37 +11,37 @@ by Sándor Battaglini-Fischer, Miguel C. Soriano, Raul De Palma Aristides, Ingo 
 
 ## Model
 
-The Stuart–Landau Recurrent Neural Network (SL-RNN) couples $N$ homogeneous complex oscillators whose state $\mathbf{z}(t) = \mathbf{z}_{\mathrm{real}}(t) + i\,\mathbf{z}_{\mathrm{imag}}(t) \in \mathbb{C}^N$ evolves according to
+The Stuart–Landau Recurrent Neural Network (SL-RNN) couples $`N`$ homogeneous complex oscillators whose state $`\mathbf{z}(t) = \mathbf{z}_{\mathrm{real}}(t) + i\,\mathbf{z}_{\mathrm{imag}}(t) \in \mathbb{C}^N`$ evolves according to
 
-$$
+```math
 \dot{\mathbf{z}}(t) = (\lambda + i\omega)\mathbf{z}(t) + (\gamma_{\mathrm{real}} + i\gamma_{\mathrm{imag}})|\mathbf{z}(t)|^2 \odot \mathbf{z}(t) + \alpha \tanh\bigl(\mathbf{I}(t)\bigr),
-$$
+```
 
 with real-valued input and recurrent drive
 
-$$
+```math
 \mathbf{I}(t) = \mathbf{W}_{\mathrm{in}}\mathbf{u}(t) + \mathbf{b} + \frac{1}{\sqrt{N}}\mathbf{W}_{\mathrm{rec}}
 \begin{bmatrix}
 \mathbf{z}_{\mathrm{real}}(t) \\
 \mathbf{z}_{\mathrm{imag}}(t)
 \end{bmatrix},
-$$
+```
 
-and a final-step linear readout after $T$ discrete input steps,
+and a final-step linear readout after $`T`$ discrete input steps,
 
-$$
+```math
 \hat{\mathbf{y}} = \mathbf{W}_{\mathrm{out}}
 \begin{bmatrix}
 \mathbf{z}_{\mathrm{real}}(T) \\
 \mathbf{z}_{\mathrm{imag}}(T)
 \end{bmatrix}
 + \mathbf{b}_{\mathrm{out}}.
-$$
+```
 
-Only the weights $(\mathbf{W}_{\mathrm{in}}, \mathbf{b}, \mathbf{W}_{\mathrm{rec}}, \mathbf{W}_{\mathrm{out}}, \mathbf{b}_{\mathrm{out}})$ are trained end-to-end via backpropagation through time (AdamW); the physical oscillator parameters $(\lambda, \omega, \gamma_{\mathrm{real}}, \gamma_{\mathrm{imag}}, \alpha)$ are held fixed. All paper results use fourth-order Runge–Kutta (RK4) integration with step size $h = 1.0$, weak input drive $\alpha = 0.04$, and isochronous nodes ($\gamma_{\mathrm{imag}} = 0$).
+Only the weights $`(\mathbf{W}_{\mathrm{in}}, \mathbf{b}, \mathbf{W}_{\mathrm{rec}}, \mathbf{W}_{\mathrm{out}}, \mathbf{b}_{\mathrm{out}})`$ are trained end-to-end via backpropagation through time (AdamW); the physical oscillator parameters $`(\lambda, \omega, \gamma_{\mathrm{real}}, \gamma_{\mathrm{imag}}, \alpha)`$ are held fixed. All paper results use fourth-order Runge–Kutta (RK4) integration with step size $`h = 1.0`$, weak input drive $`\alpha = 0.04`$, and isochronous nodes ($`\gamma_{\mathrm{imag}} = 0`$).
 
-- `--dynamics` selects the full Stuart–Landau node (`sl`), the linear oscillator without the cubic term (`lo`), or the damped harmonic oscillator (`dho`, HORN with matched linear eigenvalues and $2N$ position + velocity readout).
-- `--no-tanh` removes the input/recurrent $\tanh$ nonlinearity.
+- `--dynamics` selects the full Stuart–Landau node (`sl`), the linear oscillator without the cubic term (`lo`), or the damped harmonic oscillator (`dho`, HORN with matched linear eigenvalues and $`2N`$ position + velocity readout).
+- `--no-tanh` removes the input/recurrent $`\tanh`$ nonlinearity.
 - `models/slon_fast.cpp` provides a fused C++ CPU kernel for RK4 forward and exact analytical backward passes.
 
 ---
@@ -95,21 +95,21 @@ All experiments follow the training and sweep protocols in Appendix A (Tables IV
 | --- | --- | --- |
 | Fig. 1 | Isolated Stuart–Landau bifurcation diagram | `analysis/dynamics/stuart_landau_bifurcation.py --analytic-only` |
 | Fig. 3 | Input signals for IMDb, sMNIST, and Mackey–Glass | `analysis/input_signal_analysis.py compare`, `... mg` |
-| Table I & Fig. 4 | Best models ($N = 128$) & 2D $(\lambda, \gamma_{\mathrm{real}})$ regime maps | `analysis/prx_revision/phase4_paper_runner.py`, `phase4_paper_plots.py` |
+| Table I & Fig. 4 | Best models ($`N = 128`$) & 2D $`(\lambda, \gamma_{\mathrm{real}})`$ regime maps | `analysis/prx_revision/phase4_paper_runner.py`, `phase4_paper_plots.py` |
 | Fig. 5 | Network-size scaling & nonlinearity ablation summary | `analysis/prx_revision/phase5_full_fig5_fig6.py`, `analysis/prx_revision2/plot_fig5_fig6_summary.py` |
-| Fig. 6 | Mackey–Glass forecast-horizon dependence ($H \le 50$) | `analysis/prx_revision/phase3_task5_mg_horizon.py`, `analysis/prx_revision2/plot_fig_s4_vertical.py` |
-| Fig. 7 | PCA of trained final states $\mathbf{z}(T)$ | `analysis/prx_revision/phase4_fig7_pca.py` |
-| Fig. 8 | Finite-sequence reset IPC & mean memory lag across $\lambda$ | `analysis/prx_revision2/compute_reset_ipc_split.py`, `plot_capacity_handoff_single_split.py` |
+| Fig. 6 | Mackey–Glass forecast-horizon dependence ($`H \le 50`$) | `analysis/prx_revision/phase3_task5_mg_horizon.py`, `analysis/prx_revision2/plot_fig_s4_vertical.py` |
+| Fig. 7 | PCA of trained final states $`\mathbf{z}(T)`$ | `analysis/prx_revision/phase4_fig7_pca.py` |
+| Fig. 8 | Finite-sequence reset IPC & mean memory lag across $`\lambda`$ | `analysis/prx_revision2/compute_reset_ipc_split.py`, `plot_capacity_handoff_single_split.py` |
 | Fig. 9 | Trained final-state amplitude & phase-alignment distributions | `analysis/prx_revision/phase4_imdb_vs_smnist_amp_phase.py`, `analysis/prx_revision2/plot_amp_phase_dist_compact.py` |
 
 ### Supplemental Material
 
 | Figure | Description | Script(s) |
 | --- | --- | --- |
-| Fig. S1 | Autonomous ($\mathbf{u}(t) = 0$) trained network vs. isolated node maps | `analysis/prx_revision/phase2_autonomous_regime_maps.py` |
-| Fig. S2 | Full $(\lambda, \gamma_{\mathrm{real}})$ regime maps across $N \in \{1, 2, 4, 9, 50\}$ | `analysis/prx_revision/phase6_regime_maps_by_N.py` |
+| Fig. S1 | Autonomous ($`\mathbf{u}(t) = 0`$) trained network vs. isolated node maps | `analysis/prx_revision/phase2_autonomous_regime_maps.py` |
+| Fig. S2 | Full $`(\lambda, \gamma_{\mathrm{real}})`$ regime maps across $`N \in \{1, 2, 4, 9, 50\}`$ | `analysis/prx_revision/phase6_regime_maps_by_N.py` |
 | Figs. S3–S4 | Full training curves for scaling and nonlinearity ablation | `analysis/prx_revision/phase5_full_fig5_fig6.py` |
-| Fig. S5 | sMNIST pixel-value reconstruction from final state $\mathbf{z}(T)$ | `training/train_smnist_pixel_values.py` |
+| Fig. S5 | sMNIST pixel-value reconstruction from final state $`\mathbf{z}(T)`$ | `training/train_smnist_pixel_values.py` |
 | Fig. S6 | sMNIST input periodicity & frequency-matching controls | `analysis/prx_revision/phase2_train_runner.py`, `phase2_analyze.py` |
 | Fig. S7 | IMDb frozen-embedding & linear/leaky-integrator baselines | `analysis/prx_revision/phase3_task4_imdb_full.py` |
 | Figs. S8–S9 | Detailed amplitude/phase logit-margin scatter & polar distributions | `analysis/prx_revision/phase4_imdb_vs_smnist_amp_phase.py`, `analysis/prx_revision2/plot_amp_phase_dist_compact.py` |
