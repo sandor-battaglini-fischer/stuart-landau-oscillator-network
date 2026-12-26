@@ -19,3 +19,7 @@ models/_build_slon_fast/
 CLUSTERINFO.md
 SIMULATION_RUNBOOK.md
 PHASE4_PAPER_RERUNS.md
+
+/beyond_ipc/results/
+/beyond_ipc/legacy/results/
+/beyond_ipc/legacy/results_rev2/
