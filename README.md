@@ -55,7 +55,7 @@ source env.sh && uv sync   # once: installs the locked environment
 source env.sh              # activate the environment in each shell or job
 ```
 
-*(Optional)* Compile the fused C++ CPU kernel (takes < 1 s with `g++`):
+*(Optional)* Compile the custom fused C++ CPU kernel (takes < 1 s with `g++`):
 
 ```bash
 python models/build_slon_fast.py
@@ -76,9 +76,6 @@ python training/train_smnist.py --integrator rk4 --h 1.0 --epochs 40 --num-hidde
 
 # Mackey–Glass prediction, H = 25 (Table I)
 python training/train_mackey_glass.py --integrator rk4 --h 1.0 --epochs 40 --num-hidden 128 --horizon 25 --input-length 50 --lambda-param -0.05 --alpha 0.04
-
-# sMNIST pixel-value reconstruction (Fig. S5)
-python training/train_smnist_pixel_values.py --epochs 20
 ```
 
 Each run writes `log.txt`, `metrics.json`, checkpoints, and diagnostics to `results/<task>/<timestamp>/`. Pass `--sweep-mode` to save only `log.txt` and `metrics.json`, or `--output-dir` to set a fixed output directory. Run any script with `--help` for all options.
