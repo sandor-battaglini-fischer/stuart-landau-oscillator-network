@@ -44,6 +44,8 @@ def build_parser():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--lr', type=float, default=1e-2)
     p.add_argument('--h', type=float, default=1.0)
+    p.add_argument('--integrator', type=str, default='euler', choices=['euler', 'rk4'])
+    p.add_argument('--substeps', type=int, default=1)
     p.add_argument('--alpha', type=float, default=0.05)
     p.add_argument('--omega', type=float, default=0.224, help='default ~ 2*pi/28, one period per image row')
     p.add_argument('--gamma', type=float, default=0.01)
@@ -111,7 +113,7 @@ def main():
     model = build_oscillator(
         args.dynamics, 1, args.num_hidden, 10, args.h, args.alpha, args.omega, args.gamma,
         lambda_param=args.lambda_param, gamma_real=args.gamma_real, gamma_imag=args.gamma_imag,
-        use_tanh=not args.no_tanh,
+        use_tanh=not args.no_tanh, integrator=args.integrator, substeps=args.substeps,
     ).to(device)
     loss_fn = torch.nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
@@ -125,6 +127,7 @@ def main():
         'epochs': args.epochs, 'early_stop_patience': args.early_stop_patience, 'batch_size': args.batch_size,
         'train_fraction': args.train_fraction, 'n_train': len(train_set), 'n_valid': len(valid_set),
         'n_test': len(test_set), 'shuffle': args.shuffle, 'seed': args.seed, 'lr': args.lr, 'h': args.h,
+        'integrator': args.integrator, 'substeps': args.substeps,
         'alpha': args.alpha, 'omega': f'{args.omega:.6f}', 'gamma': args.gamma,
         'lambda': f'{args.lambda_param:.6f}', 'gamma_real': args.gamma_real, 'gamma_imag': args.gamma_imag,
     })

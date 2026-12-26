@@ -6,9 +6,16 @@ __pycache__/
 
 /data/
 /results/
+/paper/
 slurm-*.out
 *.out
 *.err
 
 CLAUDE.md
 scripts-to-incorporate/
+models/libslon_fast.so
+models/_build_slon_fast/
+
+CLUSTERINFO.md
+SIMULATION_RUNBOOK.md
+PHASE4_PAPER_RERUNS.md

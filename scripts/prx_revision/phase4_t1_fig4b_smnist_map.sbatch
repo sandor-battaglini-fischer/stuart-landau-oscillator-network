@@ -1,0 +1,25 @@
+#!/bin/bash
+#SBATCH --job-name=prx-p4-fig4b-sm
+#SBATCH --account=uib_focosineu_cpu
+#SBATCH --qos=normal
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=128G
+#SBATCH --time=24:00:00
+#SBATCH --exclude=cn7043,fn1012
+#SBATCH --chdir=/home/bsai010060/phd-projects/stuart-landau-oscillator-network
+#SBATCH --output=/scratch/bsai010060/logs/prx-p4-fig4b-sm-%j.out
+set -euo pipefail
+
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TORCH_NUM_THREADS=1
+export MPLBACKEND=Agg PYTHONUNBUFFERED=1 TQDM_DISABLE=1
+source ./env.sh
+
+echo "Tier 1 Item 3b: Fig. 4b sMNIST 2D regime map (121 pts, rk4_h1) on $(hostname -s)"
+seq 0 120 | xargs -n 1 -P 32 -I {} bash -c '
+  idx="$1"
+  python analysis/prx_revision/phase4_paper_runner.py --exp t1_fig4b_smnist_map --device cpu --task-idx "$idx" \
+    > "/scratch/bsai010060/logs/prx-p4-fig4b-task-${idx}.out" 2>&1
+  echo "[DONE] task ${idx} (rc=$?)"
+' _ {}
+
+python analysis/prx_revision/phase4_paper_plots.py

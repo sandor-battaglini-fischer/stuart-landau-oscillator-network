@@ -31,9 +31,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from experiments.grid_search.lga_heatmaps import generate_lga_heatmaps
 
 BEST_TEST_RE = re.compile(r"best test:\s*([\d.]+)", re.IGNORECASE)
-PYTHON = str(REPO_ROOT / ".venv" / "bin" / "python")
-if not Path(PYTHON).is_file():
-    PYTHON = sys.executable
+PYTHON = sys.executable
 
 DEFAULT_NUM_HIDDEN = 25
 DEFAULT_EPOCHS = 20

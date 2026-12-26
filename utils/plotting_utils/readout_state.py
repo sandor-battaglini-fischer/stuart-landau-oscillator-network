@@ -692,8 +692,9 @@ def plot_pca_2d(embedding, var_ratio, labels, names, colors, path, boundary=None
         ax.set_ylim(ylim)
     var0 = 100.0 * float(var_ratio[0]) if var_ratio is not None and len(var_ratio) > 0 else 0.0
     var1 = 100.0 * float(var_ratio[1]) if var_ratio is not None and len(var_ratio) > 1 else 0.0
-    ax.set_xlabel(f"PC1 ({var0:.1f}\\%)")
-    ax.set_ylabel(f"PC2 ({var1:.1f}\\%)")
+    pct = r"\%" if plt.rcParams.get("text.usetex", False) else "%"
+    ax.set_xlabel(f"PC1 ({var0:.1f}{pct})")
+    ax.set_ylabel(f"PC2 ({var1:.1f}{pct})")
     ax.legend(loc="upper right", fontsize=10, markerscale=1.5)
     fig.tight_layout()
     fig.savefig(path, transparent=True)

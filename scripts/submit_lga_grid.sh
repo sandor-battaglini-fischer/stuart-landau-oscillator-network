@@ -3,7 +3,6 @@
 #
 #   PRESET=regime SBATCH_ACCOUNT=<account> ./scripts/submit_lga_grid.sh   # Fig. 4
 #   PRESET=alpha  SBATCH_ACCOUNT=<account> ./scripts/submit_lga_grid.sh   # Figs. S2-S5
-#   PYTHON="apptainer exec /path/to/pytorch.sif python" WORKERS=32 ./scripts/submit_lga_grid.sh
 #
 # Afterwards: python experiments/grid_search/lga_grid.py summary --run-dirs results/grid_search/<preset>_*
 set -euo pipefail
@@ -11,7 +10,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 PRESET="${PRESET:-alpha}"
-PYTHON="${PYTHON:-python}"
 WORKERS="${WORKERS:-16}"
 MEM="${MEM:-64G}"
 TIME_LIMIT="${TIME_LIMIT:-72:00:00}"
@@ -44,6 +42,6 @@ declare -A TASK_ARGS=(
 for job in imdb smnist mg_h1 mg_h25; do
   sbatch --job-name "lga-$PRESET-$job" --cpus-per-task "$WORKERS" --mem "$MEM" --time "$TIME_LIMIT" \
     --chdir "$ROOT" --output "$LOG_DIR/lga-$PRESET-$job-%j.out" \
-    --wrap "$PYTHON experiments/grid_search/lga_grid.py local $(echo $COMMON) ${TASK_ARGS[$job]} \
+    --wrap "source env.sh && python experiments/grid_search/lga_grid.py local $(echo $COMMON) ${TASK_ARGS[$job]} \
       --num-hidden ${NUM_HIDDEN[$job]} --workers $WORKERS --run-dir results/grid_search/${PRESET}_$job"
 done

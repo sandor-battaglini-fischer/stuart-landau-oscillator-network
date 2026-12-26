@@ -38,22 +38,32 @@ from utils.slon_analysis import compute_parameter_statistics, extract_model_para
 class MackeyGlassDataset(Dataset):
     """Sliding windows over a series; item = (window, target, last index, last value)."""
 
-    def __init__(self, series, input_length, horizon, sample_step):
+    def __init__(self, series, input_length, horizon, sample_step, strict_windows=False):
         self.series = series.astype(np.float32)
         self.input_length = input_length
         self.horizon = horizon
         self.sample_step = int(sample_step)
+        self.strict_windows = strict_windows
         self.sampled_indices = np.arange(0, len(series), self.sample_step, dtype=np.int64)
+        if strict_windows:
+            start = input_length - 1
+            end = len(self.sampled_indices) - horizon
+            if end <= start:
+                raise ValueError(f'Segment too short ({len(series)}) for input_length={input_length}, horizon={horizon}')
+            self.valid_positions = np.arange(start, end, dtype=np.int64)
+        else:
+            self.valid_positions = np.arange(len(self.sampled_indices), dtype=np.int64)
 
     def __len__(self):
-        return len(self.sampled_indices)
+        return len(self.valid_positions)
 
     def __getitem__(self, idx):
-        window = self.sampled_indices[max(0, idx - self.input_length + 1):idx + 1]
+        pos = int(self.valid_positions[idx])
+        window = self.sampled_indices[max(0, pos - self.input_length + 1):pos + 1]
         if len(window) < self.input_length:
             pad = np.full(self.input_length - len(window), window[0] if len(window) else 0, dtype=np.int64)
             window = np.concatenate([pad, window])
-        last_idx = self.sampled_indices[idx]
+        last_idx = self.sampled_indices[pos]
         target_idx = min(last_idx + self.horizon, len(self.series) - 1)
         x = torch.from_numpy(self.series[window]).unsqueeze(-1)
         y = torch.tensor([self.series[target_idx]], dtype=torch.float32)
@@ -99,14 +109,14 @@ def split_bounds(series_length, val_fraction, test_fraction):
 
 
 def build_dataloaders(series_length, input_length, horizon, batch_size, val_fraction, test_fraction,
-                      tau, delta_t, beta, gamma_mg, n, x0, seed, remove_top_n_freqs=0):
+                      tau, delta_t, beta, gamma_mg, n, x0, seed, remove_top_n_freqs=0, strict_windows=False):
     series = generate_mackey_glass(series_length, tau=tau, delta_t=delta_t, beta=beta, gamma=gamma_mg, n=n, x0=x0)
     removed_freqs = removed_powers = None
     if remove_top_n_freqs > 0:
         series, removed_freqs, removed_powers = remove_top_frequencies(series, delta_t, n_freqs=remove_top_n_freqs)
 
     train_end, val_end = split_bounds(len(series), val_fraction, test_fraction)
-    datasets = [MackeyGlassDataset(part, input_length, horizon, 1)
+    datasets = [MackeyGlassDataset(part, input_length, horizon, 1, strict_windows=strict_windows)
                 for part in (series[:train_end], series[train_end:val_end], series[val_end:])]
     train_loader = DataLoader(datasets[0], batch_size=batch_size, shuffle=True)
     val_loader = DataLoader(datasets[1], batch_size=batch_size, shuffle=False)
@@ -205,12 +215,14 @@ def run_training(args, return_model=False):
         batch_size=args.batch_size, val_fraction=args.val_fraction, test_fraction=args.test_fraction,
         tau=args.mg_tau, delta_t=args.mg_delta_t, beta=args.mg_beta, gamma_mg=args.mg_gamma,
         n=args.mg_n, x0=args.mg_x0, seed=args.seed, remove_top_n_freqs=args.remove_top_n_freqs,
+        strict_windows=getattr(args, 'strict_windows', False),
     )
 
     model = build_oscillator(
         args.dynamics, 1, args.num_hidden, 1, args.h, args.alpha, args.omega, args.gamma,
         lambda_param=args.lambda_param, gamma_real=args.gamma_real, gamma_imag=args.gamma_imag,
-        use_tanh=not args.no_tanh,
+        use_tanh=not args.no_tanh, integrator=getattr(args, 'integrator', 'euler'),
+        substeps=getattr(args, 'substeps', 1),
     ).to(device)
     loss_fn = NormalizedErrorLoss(epsilon=1e-3, max_ratio=100.0, min_denominator=1e-4)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
@@ -441,6 +453,9 @@ def build_parser():
     p.add_argument('--seed', type=int, default=1)
     p.add_argument('--lr', type=float, default=1e-2)
     p.add_argument('--h', type=float, default=1.0)
+    p.add_argument('--integrator', type=str, default='euler', choices=['euler', 'rk4'])
+    p.add_argument('--substeps', type=int, default=1)
+    p.add_argument('--strict-windows', action='store_true', help='exclude padded head and clamped tail windows')
     p.add_argument('--alpha', type=float, default=0.04)
     p.add_argument('--omega', type=float, default=0.224)
     p.add_argument('--gamma', type=float, default=0.01)

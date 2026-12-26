@@ -206,12 +206,15 @@ def _build_colormap(vmin_norm: float, vmax_norm: float, blue_at: float, green_at
 
 
 def _summary_metric_label(task_name: str | None, scale: float, fallback: str) -> str:
+    usetex = bool(plt.rcParams.get("text.usetex", False))
+    pct = r"\%" if usetex else "%"
     key = (task_name or "").lower()
     if key in ("mackey_glass", "mg") or scale != 1.0:
-        return r"Test R² (\%)"
+        return rf"Test $R^2$ ({pct})"
     if fallback:
-        return fallback.replace("%", r"\%") if "\\" not in fallback else fallback
-    return r"Test Accuracy (\%)"
+        clean = fallback.replace(r"$\%$", "%").replace(r"\%", "%")
+        return clean.replace("%", pct)
+    return rf"Test Accuracy ({pct})"
 
 
 def _param_label_tex(param_name: str) -> str:
@@ -399,9 +402,9 @@ def _save_summary_heatmap(
 
     task_label = TASK_LABELS.get((task_name or "").lower(), task_name or "")
     if title_suffix:
-        ax.set_title(f"{task_label}: {title_suffix}" if task_label else title_suffix, fontsize=TITLE_FONTSIZE)
+        ax.set_title(f"{task_label}: {title_suffix}" if task_label else title_suffix, fontsize=TITLE_FONTSIZE, pad=20)
     elif task_label:
-        ax.set_title(task_label, fontsize=TITLE_FONTSIZE)
+        ax.set_title(task_label, fontsize=TITLE_FONTSIZE, pad=20)
 
     cbar = plt.colorbar(im, ax=ax)
     cbar.ax.tick_params(labelsize=TICK_FONTSIZE)
