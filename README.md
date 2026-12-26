@@ -63,6 +63,13 @@ python models/build_slon_fast.py
 
 Figures use LaTeX text rendering, so a TeX installation is required for plotting. MNIST, IMDb, and GloVe (6B, 100d) are downloaded into `data/` on first use; Mackey–Glass time series are generated automatically. Run all commands from the repository root; outputs are written to `results/`.
 
+## Compute Environment & Hardware
+
+All paper experiments were run on the **TalaIA HPC cluster** (BSAI / UIB, Slurm) with Python 3.12 and PyTorch 2.15.0 (pinned in `uv.lock`):
+
+- **CPUs (primary for sweeps and $`N \le 128`$ training):** AMD EPYC 9655 (`x86_64`) compute nodes, running independent single-thread workers (`OMP_NUM_THREADS=1`) in parallel across 30–64 cores per job with the fused C++ RK4 kernel (`models/slon_fast.cpp`, `g++ -O3 -march=x86-64-v3`). For small recurrent networks ($`N \le 128`$) over long sequences ($`T = 50\text{--}1176`$), the fused CPU kernel avoids per-step GPU kernel-launch overhead and provides a 3–5× speedup over eager PyTorch.
+- **GPUs:** NVIDIA L40S (48 GB) and NVIDIA B200 (180 GB) GPUs (CUDA 13) for GPU benchmarks and CUDA-accelerated training. All training scripts automatically use CUDA when available and also run cleanly on a standard workstation CPU/GPU (`--device cpu` or `--device cuda`).
+
 ---
 
 ## Quick Start
